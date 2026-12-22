@@ -67,7 +67,7 @@ jobs:
       - name: Verify standalone npm tarball + TypeScript declarations (tsc --strict)
         run: |
           STAGE="$(mktemp -d)"
-          npm --prefix conformance/javascript pack --pack-destination "$STAGE"
+          (cd conformance/javascript && npm pack --pack-destination "$STAGE")
           cd "$STAGE"
           npm init -y >/dev/null
           npm pkg set type=module

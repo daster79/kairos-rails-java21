@@ -2,9 +2,14 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Java 21 LTS](https://img.shields.io/badge/Java-21%20LTS%20%2B%20jlink-orange.svg)](./java21/Dockerfile.jlink)
+[![npm: kairos-rails-r4](https://img.shields.io/badge/npm-kairos--rails--r4-CB3837.svg)](https://www.npmjs.com/package/kairos-rails-r4)
 [![8-Language Parity](https://img.shields.io/badge/Conformance-8%2F8%20Byte--Identical-brightgreen.svg)](./scripts/verify_all.sh)
 [![Linux CI](https://img.shields.io/badge/CI-ubuntu--latest%20%2B%20macOS-blue.svg)](./.github/workflows/ci.yml)
 [![Zero Dependencies](https://img.shields.io/badge/Runtime%20Dependencies-0-informational.svg)](./conformance/javascript/package.json)
+
+> **Package & Release Links:**
+> - **npm (Node.js / TypeScript ESM + `.d.ts`):** https://www.npmjs.com/package/kairos-rails-r4 (`npm install kairos-rails-r4`)
+> - **GitHub Releases & SHA-256 Checksums (`SHA256SUMS.txt`):** https://github.com/daster79/kairos-rails-java21/releases/tag/v4.0.0
 
 **Kairos Rails R4** is an open-source, zero-dependency **MIT-licensed** economic security specification, **Java 21 LTS** reference implementation, hardened **RFC 8259** bounded **NDJSON** micro-sidecar, and **8-language bit-for-bit conformance suite** (**Java 21, TypeScript, JavaScript/ESM, ISO C11, C++20, Go, Rust, and Python 3**).
 
