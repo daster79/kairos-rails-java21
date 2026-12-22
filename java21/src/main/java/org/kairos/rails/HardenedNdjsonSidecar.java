@@ -79,6 +79,7 @@ public final class HardenedNdjsonSidecar {
     public static final int MAX_JSON_DEPTH = 16;
     public static final int MAX_BIGINT_DIGITS = 64;
     public static final int MAX_NUMBER_CHARS = 1_024;
+    public static final int MAX_PEERS = KairosR4Engine.MAX_PEERS;
 
     private final P256LowS.Identity identity;
     private final AdaptiveAuditEngine engine;
@@ -121,7 +122,7 @@ public final class HardenedNdjsonSidecar {
                 reply = errorJson("request line contains invalid UTF-8");
             } else {
                 String line = read.line();
-                if (line == null || line.isBlank()) {
+                if (line == null || isRfc8259Blank(line)) {
                     if (read.eof()) {
                         break;
                     }
@@ -134,12 +135,22 @@ public final class HardenedNdjsonSidecar {
                 }
             }
             out.write(reply);
-            out.newLine();
+            out.write('\n');
             out.flush();
             if (read.eof()) {
                 break;
             }
         }
+    }
+
+    private static boolean isRfc8259Blank(String line) {
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+                return false;
+            }
+        }
+        return true;
     }
 
     public record LineReadResult(String line, boolean tooLong, boolean invalidUtf8, boolean eof) {}
@@ -244,7 +255,7 @@ public final class HardenedNdjsonSidecar {
 
     private String handleSignLowS(Map<String, Object> req) throws Exception {
         String domain = requireString(req, "domain");
-        String payload = requireString(req, "payload");
+        String payload = requireNonNullString(req, "payload");
         String sigHex = P256LowS.signLowS(domain, payload.getBytes(StandardCharsets.UTF_8), identity.privateKey());
         return "{\"ok\":true"
             + ",\"public_key_b64u\":" + q(identity.publicKeyBase64Url())
@@ -254,7 +265,7 @@ public final class HardenedNdjsonSidecar {
 
     private String handleVerifyLowS(Map<String, Object> req) {
         String domain = requireString(req, "domain");
-        String payload = requireString(req, "payload");
+        String payload = requireNonNullString(req, "payload");
         String pubKeyB64u = requireString(req, "public_key_b64u");
         String sigHex = requireString(req, "signature_hex");
         boolean valid = P256LowS.verifyLowS(domain, payload.getBytes(StandardCharsets.UTF_8), pubKeyB64u, sigHex);
@@ -288,6 +299,9 @@ public final class HardenedNdjsonSidecar {
         String peerId = requireString(req, "peer_id");
         long day = requireLong(req, "day");
         long initialRep = requireLong(req, "initial_rep");
+        if (engine.peerCount() >= MAX_PEERS) {
+            throw new IllegalStateException("kairos r4: maximum peer capacity (" + MAX_PEERS + ") reached");
+        }
         PeerAuditSnapshot st = engine.registerFounder(peerId, day, initialRep);
         return "{\"ok\":true,\"peer_id\":" + q(st.peerId())
             + ",\"lineage_root\":" + q(st.lineageRoot())
@@ -300,6 +314,9 @@ public final class HardenedNdjsonSidecar {
         String invitee = requireString(req, "invitee_id");
         long day = requireLong(req, "day");
         long stakeRep = requireLong(req, "stake_rep");
+        if (engine.peerCount() >= MAX_PEERS) {
+            throw new IllegalStateException("kairos r4: maximum peer capacity (" + MAX_PEERS + ") reached");
+        }
         PeerAuditSnapshot st = engine.invitePeer(inviter, invitee, day, stakeRep);
         return "{\"ok\":true,\"peer_id\":" + q(st.peerId())
             + ",\"invited_by\":" + q(st.invitedBy())
@@ -310,10 +327,10 @@ public final class HardenedNdjsonSidecar {
     private String handleAuditBucket(Map<String, Object> req) {
         String jobId = requireString(req, "job_id");
         String workerId = requireString(req, "worker_id");
-        String entropy = requireString(req, "epoch_entropy");
+        String entropy = requireNonNullString(req, "epoch_entropy");
         int bucket = engine.computeAuditBucket(jobId, workerId, entropy);
         int rate = engine.computeAuditRateBps(workerId);
-        boolean shouldAudit = engine.shouldAuditJob(jobId, workerId, entropy);
+        boolean shouldAudit = bucket < rate;
         return "{\"ok\":true,\"bucket\":" + bucket
             + ",\"audit_rate_bps\":" + rate
             + ",\"should_audit\":" + shouldAudit
@@ -342,8 +359,9 @@ public final class HardenedNdjsonSidecar {
     private String handleEffectiveBondStake(Map<String, Object> req) {
         String inviteeId = requireString(req, "invitee_id");
         long currentDay = requireLong(req, "current_day");
-        long effective = engine.probationTree().effectiveBondStake(inviteeId, currentDay);
-        return "{\"ok\":true,\"invitee_id\":" + q(inviteeId)
+        long effective = engine.effectiveBondStake(inviteeId, currentDay);
+        String cleanInviteeId = KairosR4Engine.requireCleanId(inviteeId, "invitee_id");
+        return "{\"ok\":true,\"invitee_id\":" + q(cleanInviteeId)
             + ",\"current_day\":" + currentDay
             + ",\"effective_stake\":" + effective
             + "}";
@@ -380,20 +398,17 @@ public final class HardenedNdjsonSidecar {
     // Field Extraction & Strict Bounds Helpers
     // ------------------------------------------------------------------------
 
-    private static String optString(Map<String, Object> m, String key) {
+    private static String requireNonNullString(Map<String, Object> m, String key) {
         Object v = m.get(key);
-        if (v == null) {
-            return null;
-        }
         if (!(v instanceof String s)) {
-            throw new IllegalArgumentException("field " + key + " must be a string");
+            throw new IllegalArgumentException("missing string field: " + key);
         }
         return s;
     }
 
     private static String requireString(Map<String, Object> m, String key) {
-        String s = optString(m, key);
-        if (s == null || s.isEmpty()) {
+        String s = requireNonNullString(m, key);
+        if (s.isEmpty()) {
             throw new IllegalArgumentException("missing non-empty string field: " + key);
         }
         return s;
@@ -428,8 +443,7 @@ public final class HardenedNdjsonSidecar {
     }
 
     private static int optBoundedInt(Map<String, Object> m, String key, int fallback, int min, int max) {
-        Object v = m.get(key);
-        if (v == null) {
+        if (!m.containsKey(key)) {
             return fallback;
         }
         return requireBoundedInt(m, key, min, max);
@@ -444,10 +458,10 @@ public final class HardenedNdjsonSidecar {
     }
 
     static double optFiniteNonNegDouble(Map<String, Object> m, String key, double fallback) {
-        Object v = m.get(key);
-        if (v == null) {
+        if (!m.containsKey(key)) {
             return fallback;
         }
+        Object v = m.get(key);
         if (!(v instanceof JsonNumber num)) {
             throw new IllegalArgumentException("field " + key + " must be a finite number");
         }
@@ -610,9 +624,15 @@ public final class HardenedNdjsonSidecar {
         }
 
         private static PublicKey decodeUncompressedPublicKey(String b64u) throws Exception {
+            if (b64u == null || b64u.length() != 87 || b64u.indexOf('=') >= 0) {
+                throw new IllegalArgumentException("expected canonical 87-char unpadded base64url P-256 public key");
+            }
             byte[] raw = Base64.getUrlDecoder().decode(b64u);
             if (raw.length != 65 || raw[0] != 0x04) {
                 throw new IllegalArgumentException("expected 65-byte uncompressed SEC1 P-256 public key");
+            }
+            if (!Base64.getUrlEncoder().withoutPadding().encodeToString(raw).equals(b64u)) {
+                throw new IllegalArgumentException("non-canonical base64url encoding in P-256 public key");
             }
             BigInteger x = new BigInteger(1, Arrays.copyOfRange(raw, 1, 33));
             BigInteger y = new BigInteger(1, Arrays.copyOfRange(raw, 33, 65));

@@ -3,6 +3,16 @@
   "version": "4.0.0",
   "description": "Kairos Rails R4 Economic Security Engine — persistent reputationDebt, permanent 20% sleeper-cell bond floor, 3-hop bidirectional audit elevation, deterministic SHA-256 sampling, and flat Sybil-invariant demurrage. Zero runtime dependencies.",
   "license": "MIT",
+  "author": "Kairos Rails Contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kairos-rails/kairos-rails-java21.git",
+    "directory": "conformance/javascript"
+  },
+  "homepage": "https://github.com/kairos-rails/kairos-rails-java21#readme",
+  "bugs": {
+    "url": "https://github.com/kairos-rails/kairos-rails-java21/issues"
+  },
   "private": false,
   "type": "module",
   "main": "./index.mjs",

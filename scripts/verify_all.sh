@@ -3,7 +3,7 @@
 # Copyright (c) 2026 Kairos Rails Contributors
 #
 # Full 7-Language Verification Suite for Kairos Rails R4:
-#   1. Java 21 (javac --release 21 -Xlint:all -Werror) — R4 engine + ODE/EV suite + 26-test Hardened NDJSON Sidecar
+#   1. Java 21 (javac --release 21 -Xlint:all -Werror) — R4 engine + ODE/EV suite + 32-test Hardened NDJSON Sidecar
 #   2. TypeScript (Node 22+ native TS test suite + canonical JSON emitter)
 #   3. JavaScript ESM / npm package `kairos-rails-r4` (node --test + npm pack --dry-run + emitter)
 #   4. ISO C11 (cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined)
@@ -92,20 +92,27 @@ for lang in ts js c11 cpp go rust; do
   echo "  [OK] java21.json == ${lang}.json (diff -u: 0 bytes)"
 done
 
-node -e '
-const fs = require("node:fs");
-const vectors = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-const actual = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const exp = vectors.expected_canonical_conformance_output;
-let count = 0;
-for (const [k, v] of Object.entries(exp)) {
-  if (String(actual[k]) !== String(v)) {
-    console.error(`Vector mismatch on ${k}: expected=${v}, actual=${actual[k]}`);
-    process.exit(1);
-  }
-  count++;
-}
-console.log(`  [OK] Canonical JSON matches conformance/vectors/kairos_r4_vectors.json (${count}/${count} fields)`);
+python3 -c '
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as f:
+    vectors = json.load(f)
+with open(sys.argv[2], "r", encoding="utf-8") as f:
+    actual = json.load(f)
+exp = vectors["expected_canonical_conformance_output"]
+if set(actual.keys()) != set(exp.keys()):
+    missing = sorted(set(exp.keys()) - set(actual.keys()))
+    extra = sorted(set(actual.keys()) - set(exp.keys()))
+    sys.stderr.write(f"Key set mismatch: missing={missing}, extra={extra}\n")
+    sys.exit(1)
+for k, v in exp.items():
+    av = actual[k]
+    if type(av) is not type(v) or av != v:
+        sys.stderr.write(
+            f"Vector mismatch on {k}: expected={v!r} ({type(v).__name__}), "
+            f"actual={av!r} ({type(av).__name__})\n"
+        )
+        sys.exit(1)
+print(f"  [OK] Canonical JSON matches conformance/vectors/kairos_r4_vectors.json ({len(exp)}/{len(exp)} exact arbitrary-precision fields)")
 ' "$ROOT/conformance/vectors/kairos_r4_vectors.json" "$BUILD_DIR/java21.json"
 
 if [ -n "$JLINK_BIN" ] && [ -x "$JLINK_BIN" ]; then

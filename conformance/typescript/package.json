@@ -3,6 +3,7 @@
   "version": "4.0.0",
   "description": "Kairos Rails R4 Economic Security Reference & Cross-Language Conformance Suite (TypeScript / Node 22+, zero runtime dependencies)",
   "license": "MIT",
+  "private": true,
   "type": "module",
   "exports": {
     ".": "./kairos-r4.ts"

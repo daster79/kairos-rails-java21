@@ -49,17 +49,24 @@ function requireCleanId(value, label, maxLen = MAX_JOB_ID_LEN) {
   if (typeof value !== "string") {
     throw new TypeError(`kairos r4: ${label} must be a string`);
   }
+  if (value.includes("|") || value.includes("\0")) {
+    throw new Error(`kairos r4: ${label} must not contain '|' delimiter or NUL`);
+  }
   const trimmed = value.trim();
   if (!trimmed) {
     throw new Error(`kairos r4: empty ${label}`);
   }
-  if (trimmed.length > maxLen) {
-    throw new RangeError(`kairos r4: ${label} exceeds ${maxLen} characters`);
-  }
-  if (trimmed.includes("|") || trimmed.includes("\0")) {
-    throw new Error(`kairos r4: ${label} must not contain '|' delimiter or NUL`);
+  if (Buffer.byteLength(trimmed, "utf8") > maxLen) {
+    throw new RangeError(`kairos r4: ${label} exceeds ${maxLen} UTF-8 bytes`);
   }
   return trimmed;
+}
+
+function satAddSafeInt(a, b) {
+  if (b > 0 && a > Number.MAX_SAFE_INTEGER - b) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  return Math.min(Number.MAX_SAFE_INTEGER, a + b);
 }
 
 function rejectPipeAndNul(value, label) {
@@ -210,14 +217,15 @@ export class StakedProbationTree {
   #children = new Map();
   #bonds = new Map();
 
-  constructor(opts = {}) {
-    this.fullBondDays = requirePositiveInt(opts.fullBondDays ?? 90, "fullBondDays");
-    this.taperEndDays = requirePositiveInt(opts.taperEndDays ?? 365, "taperEndDays");
+  constructor(opts) {
+    const o = opts ?? {};
+    this.fullBondDays = requirePositiveInt(o.fullBondDays ?? 90, "fullBondDays");
+    this.taperEndDays = requirePositiveInt(o.taperEndDays ?? 365, "taperEndDays");
     if (this.taperEndDays < this.fullBondDays) {
       throw new RangeError("kairos r4: taperEndDays must be >= fullBondDays");
     }
-    this.residualBondBps = requirePositiveBps(opts.residualBondBps ?? DEFAULT_RESIDUAL_BOND_BPS, "residualBondBps");
-    this.maxFlagDepth = requirePositiveInt(opts.maxFlagDepth ?? MAX_TREE_FLAG_DEPTH, "maxFlagDepth");
+    this.residualBondBps = requirePositiveBps(o.residualBondBps ?? DEFAULT_RESIDUAL_BOND_BPS, "residualBondBps");
+    this.maxFlagDepth = requirePositiveInt(o.maxFlagDepth ?? MAX_TREE_FLAG_DEPTH, "maxFlagDepth");
   }
 
   recordInvite(inviterId, inviteeId, day, stakedReputation) {
@@ -256,7 +264,9 @@ export class StakedProbationTree {
   }
 
   effectiveBondStake(inviteeId, currentDay) {
-    const bond = this.#bonds.get(inviteeId.trim());
+    const id = requireCleanId(inviteeId, "inviteeId");
+    requireNonNegInt(currentDay, "currentDay");
+    const bond = this.#bonds.get(id);
     if (!bond) return 0;
     return effectiveStakeWithResidualFloor(
       bond,
@@ -284,7 +294,7 @@ export class StakedProbationTree {
   }
 
   computeBidirectionalElevation(originId, initialBoostBps) {
-    const origin = originId.trim();
+    const origin = requireCleanId(originId, "originId");
     const targets = [];
     const visited = new Set([origin]);
     const queue = [{ id: origin, depth: 0 }];
@@ -294,7 +304,10 @@ export class StakedProbationTree {
       const cur = queue[head++];
       if (cur.depth >= this.maxFlagDepth) continue;
       const nextDepth = cur.depth + 1;
-      const boostBps = initialBoostBps <= 0 || nextDepth >= 31 ? 0 : initialBoostBps >> nextDepth;
+      const boostBps =
+        !Number.isFinite(initialBoostBps) || initialBoostBps <= 0
+          ? 0
+          : Math.floor(initialBoostBps / (2 ** nextDepth));
       if (boostBps <= 0) continue;
 
       const neighbors = [];
@@ -318,24 +331,26 @@ export class StakedProbationTree {
 export class AdaptiveAuditEngine {
   #peers = new Map();
   #resolvedJobs = new Map();
+  #probationTree;
 
-  constructor(config = {}) {
-    this.room = requireCleanId(config.room ?? "kairos-r4-mainnet", "room");
-    this.genesisId = requireCleanId(config.genesisId ?? "kairos-genesis-2026-v1", "genesisId");
-    this.baseRateBps = requirePositiveBps(config.baseRateBps ?? 800, "baseRateBps");
-    this.minFloorBps = requirePositiveBps(config.minFloorBps ?? 500, "minFloorBps");
-    this.probationRateBps = requirePositiveBps(config.probationRateBps ?? 3_500, "probationRateBps");
-    this.cleanRepGain = requirePositiveInt(config.cleanRepGain ?? 10, "cleanRepGain");
-    this.divergenceRepSlash = requirePositiveInt(config.divergenceRepSlash ?? 120, "divergenceRepSlash");
-    this.slashAuditBoostBps = requirePositiveBps(config.slashAuditBoostBps ?? 2_500, "slashAuditBoostBps");
-    this.cleanBoostDecayBps = requirePositiveBps(config.cleanBoostDecayBps ?? 250, "cleanBoostDecayBps");
-    this.demurrageBps = requirePositiveBps(config.demurrageBps ?? 50, "demurrageBps");
-    this.graduationVerifiedJobs = requirePositiveInt(config.graduationVerifiedJobs ?? 10, "graduationVerifiedJobs");
-    this.probationTree = new StakedProbationTree({
-      fullBondDays: config.fullBondDays ?? 90,
-      taperEndDays: config.taperEndDays ?? 365,
-      residualBondBps: config.residualBondBps ?? DEFAULT_RESIDUAL_BOND_BPS,
-      maxFlagDepth: config.maxTreeFlagDepth ?? MAX_TREE_FLAG_DEPTH,
+  constructor(config) {
+    const c = config ?? {};
+    this.room = requireCleanId(c.room ?? "kairos-r4-mainnet", "room");
+    this.genesisId = requireCleanId(c.genesisId ?? "kairos-genesis-2026-v1", "genesisId");
+    this.baseRateBps = requirePositiveBps(c.baseRateBps ?? 800, "baseRateBps");
+    this.minFloorBps = requirePositiveBps(c.minFloorBps ?? 500, "minFloorBps");
+    this.probationRateBps = requirePositiveBps(c.probationRateBps ?? 3_500, "probationRateBps");
+    this.cleanRepGain = requirePositiveInt(c.cleanRepGain ?? 10, "cleanRepGain");
+    this.divergenceRepSlash = requirePositiveInt(c.divergenceRepSlash ?? 120, "divergenceRepSlash");
+    this.slashAuditBoostBps = requirePositiveBps(c.slashAuditBoostBps ?? 2_500, "slashAuditBoostBps");
+    this.cleanBoostDecayBps = requirePositiveBps(c.cleanBoostDecayBps ?? 250, "cleanBoostDecayBps");
+    this.demurrageBps = requirePositiveBps(c.demurrageBps ?? 50, "demurrageBps");
+    this.graduationVerifiedJobs = requirePositiveInt(c.graduationVerifiedJobs ?? 10, "graduationVerifiedJobs");
+    this.#probationTree = new StakedProbationTree({
+      fullBondDays: c.fullBondDays ?? 90,
+      taperEndDays: c.taperEndDays ?? 365,
+      residualBondBps: c.residualBondBps ?? DEFAULT_RESIDUAL_BOND_BPS,
+      maxFlagDepth: c.maxTreeFlagDepth ?? MAX_TREE_FLAG_DEPTH,
     });
   }
 
@@ -374,6 +389,9 @@ export class AdaptiveAuditEngine {
     if (!inviter) throw new Error(`kairos r4: unknown inviter "${inviterKey}"`);
     requireNonNegInt(day, "day");
     requireSafeInt(stakeRep, "stakeRep");
+    if (day < inviter.joinedDay) {
+      throw new RangeError(`kairos r4: day (${day}) cannot precede inviter.joinedDay (${inviter.joinedDay})`);
+    }
 
     const available = inviter.reputation - inviter.stakedRepLocked;
     if (stakeRep <= 0 || inviter.reputationDebt > 0 || stakeRep > available) {
@@ -383,8 +401,8 @@ export class AdaptiveAuditEngine {
     }
     if (this.#peers.has(id)) throw new Error(`kairos r4: duplicate peer "${id}"`);
 
+    this.#probationTree.recordInvite(inviter.peerId, id, day, stakeRep);
     inviter.stakedRepLocked += stakeRep;
-    this.probationTree.recordInvite(inviter.peerId, id, day, stakeRep);
 
     const st = {
       peerId: id,
@@ -413,7 +431,11 @@ export class AdaptiveAuditEngine {
   }
 
   getBond(inviteeId) {
-    return this.probationTree.getBond(inviteeId);
+    return this.#probationTree.getBond(inviteeId);
+  }
+
+  effectiveBondStake(inviteeId, currentDay) {
+    return this.#probationTree.effectiveBondStake(inviteeId, currentDay);
   }
 
   getResolvedJobCount() {
@@ -453,10 +475,15 @@ export class AdaptiveAuditEngine {
     const p = this.#peers.get(cleanWorkerId);
     if (!p) throw new Error(`kairos r4: unknown worker "${cleanWorkerId}"`);
 
-    const existingBond = this.probationTree.getBond(cleanWorkerId);
+    const existingBond = this.#probationTree.getBond(cleanWorkerId);
     if (existingBond && currentDay < existingBond.createdDay) {
       throw new RangeError(
         `kairos r4: currentDay (${currentDay}) cannot precede bond.createdDay (${existingBond.createdDay})`,
+      );
+    }
+    if (currentDay < p.joinedDay) {
+      throw new RangeError(
+        `kairos r4: currentDay (${currentDay}) cannot precede peer.joinedDay (${p.joinedDay})`,
       );
     }
 
@@ -474,7 +501,7 @@ export class AdaptiveAuditEngine {
           gain = 0;
         }
       }
-      p.reputation += gain;
+      p.reputation = satAddSafeInt(p.reputation, gain);
       if (p.auditBoostBps > 0) {
         p.auditBoostBps = Math.max(0, p.auditBoostBps - this.cleanBoostDecayBps);
       }
@@ -507,13 +534,13 @@ export class AdaptiveAuditEngine {
       repBurned = p.reputation;
       debtAdded = this.divergenceRepSlash - p.reputation;
       p.reputation = 0;
-      p.reputationDebt += debtAdded;
+      p.reputationDebt = satAddSafeInt(p.reputationDebt, debtAdded);
     }
     p.auditBoostBps = Math.min(BPS_DENOMINATOR, p.auditBoostBps + this.slashAuditBoostBps);
     this.#refreshDerived(p);
 
     let bondSlashed = 0;
-    const slashed = this.probationTree.slashBond(cleanWorkerId, currentDay);
+    const slashed = this.#probationTree.slashBond(cleanWorkerId, currentDay);
     if (slashed) {
       const inv = this.#peers.get(slashed.inviter);
       if (inv) {
@@ -523,7 +550,7 @@ export class AdaptiveAuditEngine {
           if (inv.reputation >= bondSlashed) {
             inv.reputation -= bondSlashed;
           } else {
-            inv.reputationDebt += bondSlashed - inv.reputation;
+            inv.reputationDebt = satAddSafeInt(inv.reputationDebt, bondSlashed - inv.reputation);
             inv.reputation = 0;
           }
         }
@@ -531,7 +558,7 @@ export class AdaptiveAuditEngine {
       }
     }
 
-    const targets = this.probationTree.computeBidirectionalElevation(cleanWorkerId, this.slashAuditBoostBps);
+    const targets = this.#probationTree.computeBidirectionalElevation(cleanWorkerId, this.slashAuditBoostBps);
     let propagatedPeers = 0;
     for (const target of targets) {
       const np = this.#peers.get(target.peerId);
@@ -575,7 +602,7 @@ export class AdaptiveAuditEngine {
       repBurned = p.reputation;
       debtAdded = this.divergenceRepSlash - p.reputation;
       p.reputation = 0;
-      p.reputationDebt += debtAdded;
+      p.reputationDebt = satAddSafeInt(p.reputationDebt, debtAdded);
     }
     p.auditBoostBps = Math.min(BPS_DENOMINATOR, p.auditBoostBps + this.slashAuditBoostBps);
     this.#refreshDerived(p);
@@ -614,7 +641,7 @@ export class AdaptiveAuditEngine {
       graduatedPeers,
       barredDebtPeers,
       totalSlashes,
-      residualBondFloorBps: this.probationTree.residualBondBps,
+      residualBondFloorBps: this.#probationTree.residualBondBps,
       sybilDemurrageBps: this.demurrageBps,
       samplePeers,
     };

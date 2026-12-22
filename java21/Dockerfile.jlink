@@ -39,8 +39,14 @@ RUN mkdir -p /out/classes /out/lib /out/usr/lib && \
       --no-header-files \
       --compress=zip-9 \
       --output /out/jre-mini && \
+    # Smoke-test the emitted jlink runtime (health + SunEC sign_low_s + golden audit_bucket=8147)
+    SIDE_SMOKE="$(printf '{"op":"health"}\n{"op":"sign_low_s","domain":"kairos.dockerfile.smoke","payload":"ok"}\n{"op":"audit_bucket","job_id":"job-deterministic-001","worker_id":"peer-alpha-01","epoch_entropy":"epoch-2026-block-26581"}\n' \
+      | /out/jre-mini/bin/java -XX:+UseSerialGC -Xms16m -Xmx64m -cp /out/classes org.kairos.rails.HardenedNdjsonSidecar)" && \
+    printf '%s\n' "$SIDE_SMOKE" | grep -q '"public_key_b64u"' && \
+    printf '%s\n' "$SIDE_SMOKE" | grep -q '"signature_hex"' && \
+    printf '%s\n' "$SIDE_SMOKE" | grep -q '"bucket":8147' && \
     # Collect exact musl / zlib / gcc shared libraries required by jlink runtime
-    for lib in /lib/ld-musl-*.so.1 /lib/libz.so.1* /usr/lib/libz.so.1* \
+    for lib in /lib/ld-musl-*.so.1 /lib/libc.musl-*.so.1 /lib/libz.so.1* /usr/lib/libz.so.1* \
                /usr/lib/libgcc_s.so.1* /usr/lib/libstdc++.so.6*; do \
       [ -e "$lib" ] || continue; \
       case "$lib" in \
@@ -55,7 +61,7 @@ RUN mkdir -p /out/classes /out/lib /out/usr/lib && \
 FROM alpine:3.21 AS rootfs
 RUN apk add --no-cache ca-certificates && \
     mkdir -p /pruned/etc/ssl/certs /pruned/tmp /pruned/var/lib/kairos && \
-    cp -a /etc/ssl/certs/ca-certificates.crt /pruned/etc/ssl/certs/ca-certificates.crt && \
+    cp -L /etc/ssl/certs/ca-certificates.crt /pruned/etc/ssl/certs/ca-certificates.crt && \
     test -s /pruned/etc/ssl/certs/ca-certificates.crt && \
     chmod 1777 /pruned/tmp && \
     chown 1000:1000 /pruned/var/lib/kairos && \
@@ -78,5 +84,6 @@ ENV PATH="/opt/jre-mini/bin" \
     JAVA_HOME="/opt/jre-mini" \
     SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt"
 
+WORKDIR /var/lib/kairos
 USER 1000:1000
 ENTRYPOINT ["/opt/jre-mini/bin/java", "-XX:+UseSerialGC", "-Xms16m", "-Xmx64m", "-cp", "/opt/kairos-r4/classes", "org.kairos.rails.HardenedNdjsonSidecar"]

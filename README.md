@@ -70,8 +70,9 @@ $$
 B_{\text{eff}}(d) =
 \begin{cases}
 0 & \text{if slashed or } B \le 0 \\
-F & \text{if inactive or } \Delta \ge t_{\text{end}} \\
+F & \text{if inactive} \\
 B & \text{if } \Delta \le t_{\text{full}} \\
+F & \text{if } t_{\text{end}} \le 0 \lor t_{\text{end}} \le t_{\text{full}} \lor \Delta \ge t_{\text{end}} \\
 F + \left\lfloor \dfrac{(B - F)\,(t_{\text{end}} - \Delta)}{t_{\text{end}} - t_{\text{full}}} \right\rfloor & \text{if } t_{\text{full}} < \Delta < t_{\text{end}}
 \end{cases}
 $$
@@ -107,7 +108,7 @@ $$
 \text{shouldAudit} \iff \text{bucket} < \text{rate}(\text{worker})
 $$
 
-All fields strictly reject `|` and `NUL` (`0x00`) bytes, preventing field-boundary smuggling. Replay protection is enforced via a bounded FIFO window of `65,536` trimmed job IDs (`MAX_JOB_ID_LEN = 128`).
+All fields strictly reject `|` and `NUL` (`0x00`) bytes prior to ASCII whitespace trimming, preventing field-boundary smuggling. Replay protection is enforced via a bounded FIFO window of `65,536` trimmed job IDs (`MAX_JOB_ID_LEN = 128` UTF-8 bytes) and peer capacity is bounded at `MAX_PEERS = 65,536`.
 
 ### 5. Flat Sybil-Invariant Demurrage Over `(liquid + escrowed)`
 
@@ -165,7 +166,7 @@ javac --release 21 -Xlint:all -Werror -d out \
 # Run conformance suite + ODE verification + 4,500-node Day-420 simulation + microbenchmarks
 java -cp out org.kairos.rails.KairosR4TestSuite --bench
 
-# Run all 26 hardened NDJSON sidecar tests
+# Run all 32 hardened NDJSON sidecar tests
 java -cp out org.kairos.rails.HardenedNdjsonSidecarTest
 
 # Query the sidecar over stdio NDJSON
@@ -240,12 +241,12 @@ All numbers below were measured directly on `Darwin 27.3.0 arm64` (OpenJDK `21.0
 | Verification Target | Compiler / Sanitizer Flags | Result | Wall Time | Parity (`diff -u`) |
 | --- | --- | --- | ---: | --- |
 | **Java 21 Engine + ODE + EV** | `javac --release 21 -Xlint:all -Werror` | `8/8` conformance + ODE + EV PASS | `250.4 ms` | Baseline (`938 B`) |
-| **Java 21 Hardened Sidecar** | `javac --release 21 -Xlint:all -Werror` | `26/26` PASS | `164.3 ms` | Golden `bucket=8147` |
-| **TypeScript (Node 22+)** | Native TS (`node --test`) | `7/7` tests + `8/8` emitter PASS | `211.3 ms` / `125.1 ms` | `0 bytes` |
-| **JavaScript ESM (`kairos-rails-r4`)** | `node --test` + `npm pack --dry-run` | `3/3` tests + `8/8` emitter PASS (`8.2 kB` tgz) | `151.0 ms` / `75.4 ms` | `0 bytes` |
+| **Java 21 Hardened Sidecar** | `javac --release 21 -Xlint:all -Werror` | `32/32` PASS | `164.3 ms` | Golden `bucket=8147` |
+| **TypeScript (Node 22+)** | Native TS (`node --test`) | `8/8` tests + `8/8` emitter PASS | `158.8 ms` / `125.1 ms` | `0 bytes` |
+| **JavaScript ESM (`kairos-rails-r4`)** | `node --test` + `npm pack --dry-run` | `4/4` tests + `8/8` emitter PASS (`8.5 kB` tgz) | `100.0 ms` / `75.4 ms` | `0 bytes` |
 | **ISO C11** | `-std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` | `8/8` PASS, 0 ASan/UBSan issues | `190.6 ms` | `0 bytes` |
 | **C++20** | `-std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` | `8/8` PASS, 0 ASan/UBSan issues | `231.3 ms` | `0 bytes` |
-| **Go** | `go vet ./...` + `go test -race -count=1 ./...` | `3/3` race-free tests + `8/8` PASS | `202.2 ms` (bin) | `0 bytes` |
+| **Go** | `go vet ./...` + `go test -race -count=1 ./...` | `4/4` race-free tests + `8/8` PASS | `202.2 ms` (bin) | `0 bytes` |
 | **Rust** | `rustc --test -D warnings` + `rustc -O -D warnings` | `1/1` test + `8/8` PASS | `173.0 ms` (bin) | `0 bytes` |
 
 ### Quantitative Runtime & Economic Measurements

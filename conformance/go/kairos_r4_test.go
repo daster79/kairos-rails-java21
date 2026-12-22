@@ -4,6 +4,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -80,5 +81,69 @@ func TestConcurrentReadOnlyAuditSamplingRaceFree(t *testing.T) {
 	close(errCh)
 	for err := range errCh {
 		t.Fatalf("concurrent audit error: %v", err)
+	}
+}
+
+func TestRound6SaturationBackdateAndRingBuffer(t *testing.T) {
+	eng, err := NewR4AuditEngine("kairos-r6", "kairos-r6-gen")
+	if err != nil {
+		t.Fatalf("new engine: %v", err)
+	}
+	if err := eng.RegisterFounder("late-f", 50, math.MaxInt64-5); err != nil {
+		t.Fatalf("register founder: %v", err)
+	}
+	if err := eng.InvitePeer("late-f", "early-c", 49, 10); err == nil {
+		t.Fatal("expected invite before inviter.JoinedDay to fail")
+	}
+	if _, err := eng.ResolveAuditedJob("early-j", "late-f", false, 49); err == nil {
+		t.Fatal("expected founder job before JoinedDay to fail")
+	}
+	if _, err := eng.ResolveAuditedJob("\x00job-1", "late-f", false, 50); err == nil {
+		t.Fatal("expected leading NUL job_id to fail")
+	}
+	if _, err := eng.ResolveAuditedJob("job-1\x00", "late-f", false, 50); err == nil {
+		t.Fatal("expected trailing NUL job_id to fail")
+	}
+	if _, err := eng.ResolveAuditedJob("sat-clean", "late-f", false, 50); err != nil {
+		t.Fatalf("sat clean failed: %v", err)
+	}
+	if eng.peers["late-f"].Reputation != math.MaxInt64 {
+		t.Fatalf("expected saturated reputation MaxInt64, got %d", eng.peers["late-f"].Reputation)
+	}
+	eng.divergenceRepSlash = math.MaxInt64 - 5
+	if err := eng.RegisterFounder("debt-f", 0, 0); err != nil {
+		t.Fatalf("register debt-f: %v", err)
+	}
+	if _, err := eng.ResolveAuditedJob("sat-s1", "debt-f", true, 1); err != nil {
+		t.Fatalf("sat-s1: %v", err)
+	}
+	if _, err := eng.ResolveAuditedJob("sat-s2", "debt-f", true, 2); err != nil {
+		t.Fatalf("sat-s2: %v", err)
+	}
+	if eng.peers["debt-f"].ReputationDebt != math.MaxInt64 {
+		t.Fatalf("expected saturated reputationDebt MaxInt64, got %d", eng.peers["debt-f"].ReputationDebt)
+	}
+
+	ringEng, err := NewR4AuditEngine("kairos-ring", "kairos-ring-gen")
+	if err != nil {
+		t.Fatalf("ring engine: %v", err)
+	}
+	if err := ringEng.RegisterFounder("w1", 0, 500); err != nil {
+		t.Fatalf("register w1: %v", err)
+	}
+	total := MaxResolvedJobs*2 + 7
+	for i := 0; i < total; i++ {
+		if _, err := ringEng.ResolveAuditedJob(fmt.Sprintf("r-%d", i), "w1", false, 1); err != nil {
+			t.Fatalf("ring job %d failed: %v", i, err)
+		}
+	}
+	if len(ringEng.resolvedJobs) != MaxResolvedJobs {
+		t.Fatalf("expected %d resolved jobs, got %d", MaxResolvedJobs, len(ringEng.resolvedJobs))
+	}
+	if _, ok := ringEng.resolvedJobs["r-0"]; ok {
+		t.Fatal("expected r-0 to be evicted")
+	}
+	if _, ok := ringEng.resolvedJobs[fmt.Sprintf("r-%d", total-1)]; !ok {
+		t.Fatal("expected newest job to be retained")
 	}
 }

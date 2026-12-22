@@ -184,6 +184,11 @@ static bool sha256_domain_hex(const char *domain, const uint8_t *payload, size_t
 /* -------------------------------------------------------------------------
  * Pure ISO C11 Overflow-Free 64-Bit & 128-Bit Intermediate Arithmetic
  * ------------------------------------------------------------------------- */
+static int64_t sat_add_i64(int64_t a, int64_t b) {
+    if (b > 0 && a > INT64_MAX - b) return INT64_MAX;
+    return a + b;
+}
+
 static int64_t mul_div_bps(int64_t x, int32_t bps) {
     if (x <= 0 || bps <= 0) return 0;
     if (bps >= KAIROS_BPS_DENOMINATOR) return x;
@@ -341,7 +346,7 @@ static bool fifo_contains(const ResolvedJobFifo *f, const char *key) {
     for (size_t probe = 0; probe < KAIROS_RESOLVED_TABLE_SIZE; ++probe) {
         int32_t slot = f->ht_slot[idx];
         if (slot == -1) return false;
-        if (slot >= 0 && strcmp(f->ring[slot], key) == 0) return true;
+        if (strcmp(f->ring[slot], key) == 0) return true;
         idx = (idx + 1) & mask;
     }
     return false;
@@ -353,8 +358,20 @@ static void fifo_remove_from_ht(ResolvedJobFifo *f, const char *key) {
     for (size_t probe = 0; probe < KAIROS_RESOLVED_TABLE_SIZE; ++probe) {
         int32_t slot = f->ht_slot[idx];
         if (slot == -1) return;
-        if (slot >= 0 && strcmp(f->ring[slot], key) == 0) {
-            f->ht_slot[idx] = -2;
+        if (strcmp(f->ring[slot], key) == 0) {
+            /* Backward-shift linear-probe deletion: zero tombstones, O(1) lookup under arbitrary churn */
+            size_t hole = idx;
+            size_t cur = (hole + 1) & mask;
+            while (f->ht_slot[cur] != -1) {
+                int32_t cur_slot = f->ht_slot[cur];
+                size_t home = (size_t)(fnv1a_str(f->ring[cur_slot]) & mask);
+                if (((hole - home) & mask) < ((cur - home) & mask)) {
+                    f->ht_slot[hole] = cur_slot;
+                    hole = cur;
+                }
+                cur = (cur + 1) & mask;
+            }
+            f->ht_slot[hole] = -1;
             return;
         }
         idx = (idx + 1) & mask;
@@ -375,7 +392,7 @@ static void fifo_insert(ResolvedJobFifo *f, const char *key) {
     size_t mask = KAIROS_RESOLVED_TABLE_SIZE - 1;
     size_t idx = (size_t)(fnv1a_str(key) & mask);
     for (size_t probe = 0; probe < KAIROS_RESOLVED_TABLE_SIZE; ++probe) {
-        if (f->ht_slot[idx] < 0) {
+        if (f->ht_slot[idx] == -1) {
             f->ht_slot[idx] = (int32_t)ring_idx;
             return;
         }
@@ -422,7 +439,7 @@ static DemurrageResult apply_flat_demurrage(int64_t liquid_cents, int64_t escrow
     }
     int64_t bl = mul_div_bps(liq, bps);
     int64_t be = mul_div_bps(esc, bps);
-    int64_t tot = (bl > INT64_MAX - be) ? INT64_MAX : (bl + be);
+    int64_t tot = sat_add_i64(bl, be);
     DemurrageResult r = { liq - bl, esc - be, tot };
     return r;
 }
@@ -440,14 +457,21 @@ static bool compute_audit_bucket(
         !validate_clean_id(job_id, jid) || !validate_clean_id(worker_id, wid)) return false;
     if (epoch_entropy == NULL || strchr(epoch_entropy, '|') != NULL) return false;
 
-    char msg[1024];
-    int n = snprintf(msg, sizeof(msg), "kairos-audit-select-v2|%s|%s|%s|%s|%s", r, g, jid, wid, epoch_entropy);
-    if (n < 0 || (size_t)n >= sizeof(msg)) return false;
-
+    static const uint8_t kPrefix[] = "kairos-audit-select-v2|";
+    static const uint8_t kPipe = '|';
     Sha256Ctx ctx;
     uint8_t sum[32];
     sha256_init(&ctx);
-    sha256_update(&ctx, (const uint8_t *)msg, (size_t)n);
+    sha256_update(&ctx, kPrefix, sizeof(kPrefix) - 1);
+    sha256_update(&ctx, (const uint8_t *)r, strlen(r));
+    sha256_update(&ctx, &kPipe, 1);
+    sha256_update(&ctx, (const uint8_t *)g, strlen(g));
+    sha256_update(&ctx, &kPipe, 1);
+    sha256_update(&ctx, (const uint8_t *)jid, strlen(jid));
+    sha256_update(&ctx, &kPipe, 1);
+    sha256_update(&ctx, (const uint8_t *)wid, strlen(wid));
+    sha256_update(&ctx, &kPipe, 1);
+    sha256_update(&ctx, (const uint8_t *)epoch_entropy, strlen(epoch_entropy));
     sha256_final(&ctx, sum);
     uint64_t sample = 0;
     for (size_t i = 0; i < 8; ++i) sample = (sample << 8) | (uint64_t)sum[i];
@@ -526,9 +550,9 @@ static bool engine_register_founder(R4AuditEngine *e, const char *peer_id, int64
 static bool engine_invite_peer(R4AuditEngine *e, const char *inviter_id, const char *invitee_id, int64_t day, int64_t stake_rep) {
     char inv_id[KAIROS_ID_BUF_SIZE], id[KAIROS_ID_BUF_SIZE];
     if (day < 0 || stake_rep <= 0 || !validate_clean_id(inviter_id, inv_id) || !validate_clean_id(invitee_id, id)) return false;
-    if (strcmp(inv_id, id) == 0 || find_peer(e, id) != NULL || e->peer_count >= KAIROS_MAX_PEERS) return false;
+    if (strcmp(inv_id, id) == 0 || find_peer(e, id) != NULL || e->peer_count >= KAIROS_MAX_PEERS || e->bond_count >= KAIROS_MAX_PEERS) return false;
     PeerAuditState *inv = find_peer(e, inv_id);
-    if (inv == NULL) return false;
+    if (inv == NULL || day < inv->joined_day) return false;
     int64_t avail = inv->reputation - inv->staked_rep_locked;
     if (inv->reputation_debt > 0 || avail < stake_rep) return false;
 
@@ -632,6 +656,7 @@ static bool engine_resolve_job(
     if (p == NULL) return false;
     InviteBond *bond = find_bond(e, wid);
     if (bond != NULL && current_day < bond->created_day) return false;
+    if (current_day < p->joined_day) return false;
 
     memset(out, 0, sizeof(*out));
     strcpy(out->job_id, jid);
@@ -646,7 +671,7 @@ static bool engine_resolve_job(
             if (gain >= p->reputation_debt) { gain -= p->reputation_debt; p->reputation_debt = 0; }
             else { p->reputation_debt -= gain; gain = 0; }
         }
-        p->reputation += gain;
+        p->reputation = sat_add_i64(p->reputation, gain);
         if (p->audit_boost_bps > 0) {
             p->audit_boost_bps -= e->clean_boost_decay_bps;
             if (p->audit_boost_bps < 0) p->audit_boost_bps = 0;
@@ -670,7 +695,7 @@ static bool engine_resolve_job(
         rep_burned = p->reputation;
         debt_added = e->divergence_rep_slash - p->reputation;
         p->reputation = 0;
-        p->reputation_debt += debt_added;
+        p->reputation_debt = sat_add_i64(p->reputation_debt, debt_added);
     }
     int32_t nb = p->audit_boost_bps + e->slash_audit_boost_bps;
     p->audit_boost_bps = nb > KAIROS_BPS_DENOMINATOR ? KAIROS_BPS_DENOMINATOR : nb;
@@ -687,7 +712,7 @@ static bool engine_resolve_job(
             if (eff > 0) {
                 bond_slashed = eff;
                 if (inv->reputation >= eff) inv->reputation -= eff;
-                else { inv->reputation_debt += (eff - inv->reputation); inv->reputation = 0; }
+                else { inv->reputation_debt = sat_add_i64(inv->reputation_debt, eff - inv->reputation); inv->reputation = 0; }
             }
             inv->staked_rep_locked = inv->staked_rep_locked >= bond->staked_reputation
                 ? (inv->staked_rep_locked - bond->staked_reputation) : 0;
@@ -722,7 +747,7 @@ static bool engine_resolve_auditor_slash(R4AuditEngine *e, const char *job_id, c
         rep_burned = p->reputation;
         debt_added = e->divergence_rep_slash - p->reputation;
         p->reputation = 0;
-        p->reputation_debt += debt_added;
+        p->reputation_debt = sat_add_i64(p->reputation_debt, debt_added);
     }
     int32_t nb = p->audit_boost_bps + e->slash_audit_boost_bps;
     p->audit_boost_bps = nb > KAIROS_BPS_DENOMINATOR ? KAIROS_BPS_DENOMINATOR : nb;
@@ -850,6 +875,44 @@ int main(void) {
     must(engine_should_audit(&fresh, "job-deterministic-001", "peer-alpha-01", "epoch-2026-block-2", &sh_trig), "sh trig");
     must(b_golden == 8147 && b_ep42 == 9400 && b_trig == 356 && !sh_golden && sh_trig, "vectors");
     must(!engine_should_audit(&fresh, "job|inject", "peer-alpha-01", "ep", &dummy), "pipe rejected");
+
+    /* Round-6 H3/M7/M9 regressions: streaming SHA-256 (>1024 B), saturation, backdate, backward-shift HT churn */
+    char long_entropy[2049];
+    memset(long_entropy, 'e', 2048);
+    long_entropy[2048] = '\0';
+    uint32_t b_long = 0;
+    must(compute_audit_bucket("kairos-r4-mainnet", "kairos-genesis-2026-v1", "job-long", "peer-alpha-01", long_entropy, &b_long)
+         && b_long < KAIROS_BPS_DENOMINATOR, "streaming sha256 handles >1024-byte epoch_entropy");
+
+    R4AuditEngine r6;
+    engine_init(&r6, "kairos-r6", "kairos-r6-gen");
+    must(engine_register_founder(&r6, "late-f", 50, INT64_MAX - 5), "late founder");
+    must(!engine_invite_peer(&r6, "late-f", "early-c", 49, 10), "invite before inviter.joined_day rejected");
+    must(!engine_resolve_job(&r6, "early-j", "late-f", false, 49, &tmp), "founder job before joined_day rejected");
+    must(engine_resolve_job(&r6, "sat-clean", "late-f", false, 50, &tmp), "sat clean");
+    must(find_peer(&r6, "late-f")->reputation == INT64_MAX, "reputation saturates at INT64_MAX");
+    r6.divergence_rep_slash = INT64_MAX - 5;
+    must(engine_register_founder(&r6, "debt-f", 0, 0), "debt founder");
+    must(engine_resolve_job(&r6, "sat-s1", "debt-f", true, 1, &tmp), "sat slash 1");
+    must(engine_resolve_job(&r6, "sat-s2", "debt-f", true, 2, &tmp), "sat slash 2");
+    must(find_peer(&r6, "debt-f")->reputation_debt == INT64_MAX, "reputation_debt saturates at INT64_MAX");
+    engine_destroy(&r6);
+
+    R4AuditEngine churn;
+    engine_init(&churn, "kairos-churn", "kairos-churn-gen");
+    must(engine_register_founder(&churn, "w1", 0, 500), "churn w1");
+    for (int i = 0; i < KAIROS_RESOLVED_TABLE_SIZE + 1000; ++i) {
+        char jname[32];
+        snprintf(jname, sizeof(jname), "ch-%d", i);
+        must(engine_resolve_job(&churn, jname, "w1", false, 1, &tmp), "churn job");
+    }
+    must(churn.resolved.count == KAIROS_MAX_RESOLVED_JOBS, "churn fifo cap");
+    must(!fifo_contains(&churn.resolved, "ch-0"), "oldest churn key evicted");
+    must(fifo_contains(&churn.resolved, "ch-132071"), "newest churn key retained");
+    for (size_t i = 0; i < KAIROS_RESOLVED_TABLE_SIZE; ++i) {
+        must(churn.resolved.ht_slot[i] >= -1, "zero tombstones in backward-shift table");
+    }
+    engine_destroy(&churn);
 
     char lineage_prefix[17];
     memcpy(lineage_prefix, find_peer(&eng, "peer-alpha-01")->lineage_root, 16);

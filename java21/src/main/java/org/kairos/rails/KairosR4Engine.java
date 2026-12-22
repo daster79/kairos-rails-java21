@@ -54,7 +54,10 @@ public final class KairosR4Engine {
     /** Bounded FIFO capacity for resolved job replay protection. */
     public static final int MAX_RESOLVED_JOBS = 65_536;
 
-    /** Maximum trimmed identifier length in characters. */
+    /** Maximum number of registered peers in a single in-memory engine instance. */
+    public static final int MAX_PEERS = 65_536;
+
+    /** Maximum trimmed identifier length in UTF-8 bytes. */
     public static final int MAX_JOB_ID_LEN = 128;
 
     private static final BigInteger BIG_BPS_DENOM = BigInteger.valueOf(BPS_DENOMINATOR);
@@ -307,19 +310,35 @@ public final class KairosR4Engine {
         return sb.toString();
     }
 
+    private static boolean isAsciiWhitespace(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\u000B';
+    }
+
+    static String trimAsciiWhitespace(String value) {
+        int start = 0;
+        int end = value.length();
+        while (start < end && isAsciiWhitespace(value.charAt(start))) {
+            start++;
+        }
+        while (end > start && isAsciiWhitespace(value.charAt(end - 1))) {
+            end--;
+        }
+        return (start == 0 && end == value.length()) ? value : value.substring(start, end);
+    }
+
     static String requireCleanId(String value, String label) {
         if (value == null) {
             throw new IllegalArgumentException("kairos r4: null " + label);
         }
-        String trimmed = value.trim();
+        if (value.indexOf('|') >= 0 || value.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("kairos r4: " + label + " must not contain '|' or NUL");
+        }
+        String trimmed = trimAsciiWhitespace(value);
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("kairos r4: empty " + label);
         }
-        if (trimmed.length() > MAX_JOB_ID_LEN) {
-            throw new IllegalArgumentException("kairos r4: " + label + " exceeds " + MAX_JOB_ID_LEN + " characters");
-        }
-        if (trimmed.indexOf('|') >= 0 || trimmed.indexOf('\0') >= 0) {
-            throw new IllegalArgumentException("kairos r4: " + label + " must not contain '|' or NUL");
+        if (trimmed.getBytes(StandardCharsets.UTF_8).length > MAX_JOB_ID_LEN) {
+            throw new IllegalArgumentException("kairos r4: " + label + " exceeds " + MAX_JOB_ID_LEN + " UTF-8 bytes");
         }
         return trimmed;
     }
@@ -535,6 +554,9 @@ public final class KairosR4Engine {
             if (bonds.containsKey(invitee)) {
                 throw new IllegalArgumentException("kairos r4: invite bond already exists for " + invitee);
             }
+            if (bonds.size() >= MAX_PEERS) {
+                throw new IllegalStateException("kairos r4: maximum bond capacity (" + MAX_PEERS + ") reached");
+            }
             parents.put(invitee, inviter);
             children.computeIfAbsent(inviter, k -> new ArrayList<>()).add(invitee);
             MutableBond b = new MutableBond(inviter, invitee, stakedReputation, day);
@@ -543,33 +565,34 @@ public final class KairosR4Engine {
         }
 
         public Optional<InviteBondSnapshot> getBond(String inviteeId) {
-            if (inviteeId == null) {
+            if (inviteeId == null || inviteeId.indexOf('|') >= 0 || inviteeId.indexOf('\0') >= 0) {
                 return Optional.empty();
             }
-            MutableBond b = bonds.get(inviteeId.trim());
+            MutableBond b = bonds.get(trimAsciiWhitespace(inviteeId));
             return b == null ? Optional.empty() : Optional.of(b.snapshot());
         }
 
         public Optional<String> getInviter(String peerId) {
-            if (peerId == null) {
+            if (peerId == null || peerId.indexOf('|') >= 0 || peerId.indexOf('\0') >= 0) {
                 return Optional.empty();
             }
-            return Optional.ofNullable(parents.get(peerId.trim()));
+            return Optional.ofNullable(parents.get(trimAsciiWhitespace(peerId)));
         }
 
         public List<String> getChildren(String peerId) {
-            if (peerId == null) {
+            if (peerId == null || peerId.indexOf('|') >= 0 || peerId.indexOf('\0') >= 0) {
                 return List.of();
             }
-            List<String> kids = children.get(peerId.trim());
+            List<String> kids = children.get(trimAsciiWhitespace(peerId));
             return kids == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(kids));
         }
 
         public long effectiveBondStake(String inviteeId, long currentDay) {
-            if (inviteeId == null) {
-                return 0L;
+            String id = requireCleanId(inviteeId, "inviteeId");
+            if (currentDay < 0L) {
+                throw new IllegalArgumentException("kairos r4: currentDay must be non-negative");
             }
-            MutableBond b = bonds.get(inviteeId.trim());
+            MutableBond b = bonds.get(id);
             if (b == null) {
                 return 0L;
             }
@@ -584,10 +607,10 @@ public final class KairosR4Engine {
             if (currentDay < 0L) {
                 throw new IllegalArgumentException("kairos r4: currentDay must be non-negative");
             }
-            if (inviteeId == null) {
+            if (inviteeId == null || inviteeId.indexOf('|') >= 0 || inviteeId.indexOf('\0') >= 0) {
                 return Optional.empty();
             }
-            MutableBond b = bonds.get(inviteeId.trim());
+            MutableBond b = bonds.get(trimAsciiWhitespace(inviteeId));
             if (b == null || b.slashed) {
                 return Optional.empty();
             }
@@ -736,7 +759,7 @@ public final class KairosR4Engine {
         }
 
         public EngineConfig config() { return config; }
-        public StakedProbationTree probationTree() { return probationTree; }
+        public int peerCount() { return peers.size(); }
         public int resolvedJobCount() { return resolvedJobs.size(); }
 
         public PeerAuditSnapshot registerFounder(String peerId, long day, long initialRep) {
@@ -746,6 +769,9 @@ public final class KairosR4Engine {
             }
             if (peers.containsKey(id)) {
                 throw new IllegalArgumentException("kairos r4: duplicate peer \"" + id + "\"");
+            }
+            if (peers.size() >= MAX_PEERS) {
+                throw new IllegalStateException("kairos r4: maximum peer capacity (" + MAX_PEERS + ") reached");
             }
             String lineageRoot = sha256DomainHex("kairos-founder-lineage-v2", config.room() + "|" + id);
             MutablePeer p = new MutablePeer(id, "", lineageRoot, day, initialRep, true);
@@ -767,8 +793,15 @@ public final class KairosR4Engine {
             if (inviter == null) {
                 throw new IllegalArgumentException("kairos r4: unknown inviter \"" + invKey + "\"");
             }
+            if (day < inviter.joinedDay) {
+                throw new IllegalArgumentException(
+                    "kairos r4: day (" + day + ") cannot precede inviter.joinedDay (" + inviter.joinedDay + ")");
+            }
             if (peers.containsKey(id)) {
                 throw new IllegalArgumentException("kairos r4: duplicate peer \"" + id + "\"");
+            }
+            if (peers.size() >= MAX_PEERS) {
+                throw new IllegalStateException("kairos r4: maximum peer capacity (" + MAX_PEERS + ") reached");
             }
             // Audit C3: Strictly enforce unencumbered unlocked reputation (blocks rehypothecation)
             long available = inviter.reputation - inviter.stakedRepLocked;
@@ -778,8 +811,9 @@ public final class KairosR4Engine {
                         + " (available=" + available + ", requested=" + stakeRep + ")");
             }
 
-            inviter.stakedRepLocked = Math.addExact(inviter.stakedRepLocked, stakeRep);
+            long nextLocked = Math.addExact(inviter.stakedRepLocked, stakeRep);
             probationTree.recordInvite(inviter.peerId, id, day, stakeRep);
+            inviter.stakedRepLocked = nextLocked;
 
             MutablePeer invitee = new MutablePeer(id, inviter.peerId, inviter.lineageRoot, day, 20L, false);
             refreshDerived(invitee);
@@ -788,15 +822,19 @@ public final class KairosR4Engine {
         }
 
         public Optional<PeerAuditSnapshot> getPeer(String peerId) {
-            if (peerId == null) {
+            if (peerId == null || peerId.indexOf('|') >= 0 || peerId.indexOf('\0') >= 0) {
                 return Optional.empty();
             }
-            MutablePeer p = peers.get(peerId.trim());
+            MutablePeer p = peers.get(trimAsciiWhitespace(peerId));
             return p == null ? Optional.empty() : Optional.of(p.snapshot());
         }
 
         public Optional<InviteBondSnapshot> getBond(String inviteeId) {
             return probationTree.getBond(inviteeId);
+        }
+
+        public long effectiveBondStake(String inviteeId, long currentDay) {
+            return probationTree.effectiveBondStake(inviteeId, currentDay);
         }
 
         public int computeAuditRateBps(String peerId) {
@@ -844,12 +882,17 @@ public final class KairosR4Engine {
                 throw new IllegalArgumentException("kairos r4: unknown worker \"" + cleanWorkerId + "\"");
             }
 
-            // Atomic pre-check before mutating any state: reject backdated day < bond.createdDay
+            // Atomic pre-check before mutating any state: reject backdated day < bond.createdDay or peer.joinedDay
             Optional<InviteBondSnapshot> existingBond = probationTree.getBond(cleanWorkerId);
             if (existingBond.isPresent() && currentDay < existingBond.get().createdDay()) {
                 throw new IllegalArgumentException(
                     "kairos r4: currentDay (" + currentDay + ") cannot precede bond.createdDay ("
                         + existingBond.get().createdDay() + ")");
+            }
+            if (currentDay < p.joinedDay) {
+                throw new IllegalArgumentException(
+                    "kairos r4: currentDay (" + currentDay + ") cannot precede peer.joinedDay ("
+                        + p.joinedDay + ")");
             }
 
             if (!diverged) {

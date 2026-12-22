@@ -90,10 +90,65 @@ public final class KairosR4TestSuite {
                 && !eng.getBond("sleeper-cell-05").orElseThrow().slashed(),
             "state unmutated after atomic backdate rejection");
 
-        // Whitespace / overlong jobId rejection
+        // Whitespace / overlong / NUL / C0 / UTF-8 byte-length ID rejection (Round-6 H2)
         mustThrow(() -> eng.resolveAuditedJob("   ", "sleeper-cell-05", true, 420L), "whitespace jobId rejected");
         mustThrow(() -> eng.resolveAuditedJob("x".repeat(KairosR4Engine.MAX_JOB_ID_LEN + 1),
             "sleeper-cell-05", false, 420L), "overlong jobId rejected");
+        mustThrow(() -> eng.resolveAuditedJob("\0job-1", "sleeper-cell-05", false, 420L), "leading NUL jobId rejected");
+        mustThrow(() -> eng.resolveAuditedJob("job-1\0", "sleeper-cell-05", false, 420L), "trailing NUL jobId rejected");
+        mustThrow(() -> eng.resolveAuditedJob("\u0000job-deterministic-001\u0000", "sleeper-cell-05", false, 420L),
+            "wrapped NUL jobId rejected");
+        must(eng.getPeer("\0peer-alpha-01").isEmpty(), "leading NUL in getPeer does not alias peer");
+        must(eng.getPeer("\u0001peer-alpha-01").isEmpty(), "leading C0 0x01 in getPeer is not stripped");
+        String emoji32 = "\uD83D\uDE00".repeat(32); // 32 * 4 = 128 UTF-8 bytes
+        String emoji33 = "\uD83D\uDE00".repeat(33); // 33 * 4 = 132 UTF-8 bytes > 128
+        must(KairosR4Engine.computeAuditBucket("kairos-r4-mainnet", "kairos-genesis-2026-v1",
+            emoji32, "peer-alpha-01", "ep") >= 0, "128 UTF-8 byte multi-byte ID accepted");
+        mustThrow(() -> KairosR4Engine.computeAuditBucket("kairos-r4-mainnet", "kairos-genesis-2026-v1",
+            emoji33, "peer-alpha-01", "ep"), "132 UTF-8 byte multi-byte ID rejected");
+
+        // Round-6 M5/M6: direct engine.effectiveBondStake + strict validation before unknown-peer return
+        must(eng.effectiveBondStake("peer-gamma-03", 420L) == 20L, "engine.effectiveBondStake residual floor == 20");
+        must(eng.effectiveBondStake("unknown-peer-99", 420L) == 0L, "unknown valid peer returns 0");
+        mustThrow(() -> eng.effectiveBondStake("bad|peer", 420L), "effectiveBondStake rejects pipe");
+        mustThrow(() -> eng.effectiveBondStake("\0peer", 420L), "effectiveBondStake rejects NUL");
+        mustThrow(() -> eng.effectiveBondStake("   ", 420L), "effectiveBondStake rejects blank");
+        mustThrow(() -> eng.effectiveBondStake("unknown-peer-99", -1L),
+            "effectiveBondStake rejects negative currentDay even for unknown peer");
+
+        // Round-6 M9: chronological backdate guards (day >= inviter.joinedDay and currentDay >= p.joinedDay)
+        AdaptiveAuditEngine chrono = new AdaptiveAuditEngine("kairos-chrono", "kairos-chrono-gen");
+        chrono.registerFounder("late-founder", 50L, 500L);
+        mustThrow(() -> chrono.invitePeer("late-founder", "early-child", 49L, 50L),
+            "invite before inviter.joinedDay rejected");
+        must(chrono.getPeer("late-founder").orElseThrow().stakedRepLocked() == 0L
+                && chrono.getPeer("early-child").isEmpty(), "backdated invite leaves state unmutated");
+        mustThrow(() -> chrono.resolveAuditedJob("early-clean", "late-founder", false, 49L),
+            "founder clean job before joinedDay rejected");
+        mustThrow(() -> chrono.resolveAuditedJob("early-slash", "late-founder", true, 49L),
+            "founder slash job before joinedDay rejected");
+        must(chrono.getPeer("late-founder").orElseThrow().verifiedJobs() == 0L
+                && chrono.getPeer("late-founder").orElseThrow().slashCount() == 0L
+                && chrono.resolvedJobCount() == 0, "backdated founder job leaves state unmutated");
+        chrono.invitePeer("late-founder", "valid-child", 50L, 50L);
+        chrono.resolveAuditedJob("early-clean", "late-founder", false, 50L);
+        must(chrono.getPeer("late-founder").orElseThrow().verifiedJobs() == 1L, "day == joinedDay accepted");
+
+        // Round-6 H3: saturating arithmetic on reputation and reputationDebt near Long.MAX_VALUE
+        AdaptiveAuditEngine satRep = new AdaptiveAuditEngine("kairos-sat-rep", "kairos-sat-gen");
+        satRep.registerFounder("whale-rep", 0L, Long.MAX_VALUE - 5L);
+        satRep.resolveAuditedJob("sat-clean-1", "whale-rep", false, 1L);
+        must(satRep.getPeer("whale-rep").orElseThrow().reputation() == Long.MAX_VALUE,
+            "reputation saturates cleanly at Long.MAX_VALUE");
+        EngineConfig satDebtCfg = new EngineConfig(
+            "kairos-sat-debt", "kairos-sat-gen", 800, 500, 3_500, 10L, Long.MAX_VALUE - 5L,
+            2_500, 250, KairosR4Engine.DEFAULT_RESIDUAL_BOND_BPS, 90L, 365L, 50, 10L, 3);
+        AdaptiveAuditEngine satDebt = new AdaptiveAuditEngine(satDebtCfg);
+        satDebt.registerFounder("debt-peer", 0L, 0L);
+        satDebt.resolveAuditedJob("sat-slash-1", "debt-peer", true, 1L);
+        satDebt.resolveAuditedJob("sat-slash-2", "debt-peer", true, 2L);
+        must(satDebt.getPeer("debt-peer").orElseThrow().reputationDebt() == Long.MAX_VALUE,
+            "reputationDebt saturates cleanly at Long.MAX_VALUE");
 
         // Sleeper cell cheats at Day 420 (past Day 365 taper!)
         AuditResolution slash = eng.resolveAuditedJob("job-cheat-1", "sleeper-cell-05", true, 420L);
@@ -327,10 +382,14 @@ public final class KairosR4TestSuite {
             "job-deterministic-001", "peer-alpha-01", "epoch-2026-block-2");
         must(shouldAuditTrigger, "positive trigger shouldAudit == true at 800 bps");
 
-        // Delimiter '|' injection rejection
+        // Delimiter '|' and NUL injection rejection
         mustThrow(() -> freshEng.shouldAuditJob("job|inject", "peer-alpha-01", "ep"), "pipe in jobId");
         mustThrow(() -> freshEng.shouldAuditJob("job-1", "peer-alpha|01", "ep"), "pipe in workerId");
         mustThrow(() -> freshEng.shouldAuditJob("job-1", "peer-alpha-01", "ep|inject"), "pipe in epochEntropy");
+        mustThrow(() -> freshEng.shouldAuditJob("\0job-1", "peer-alpha-01", "ep"), "leading NUL in jobId");
+        mustThrow(() -> freshEng.shouldAuditJob("job-1\0", "peer-alpha-01", "ep"), "trailing NUL in jobId");
+        mustThrow(() -> freshEng.shouldAuditJob("\u0000job-deterministic-001\u0000", "peer-alpha-01", "ep"),
+            "wrapped NUL in jobId");
 
         // Statistical sampling sanity (~800/10,000 for 800 bps founder)
         int audited = 0;

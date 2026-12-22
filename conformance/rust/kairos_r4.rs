@@ -4,7 +4,7 @@
 //! kairos_r4.rs — Standalone Zero-Dependency Kairos Rails R4 Economic Security Conformance Engine
 //! with FIPS 180-4 SHA-256 (Rust, zero external crates).
 //!
-//! Bit-for-bit identical canonical JSON output with Java 21, TypeScript, Go, and C++20.
+//! Bit-for-bit identical canonical JSON output with Java 21, TypeScript, JavaScript (ESM), ISO C11, C++20, and Go.
 //!
 //! Compile & run:
 //!   rustc -O -D warnings kairos_r4.rs -o kairos_r4_rs && ./kairos_r4_rs
@@ -193,8 +193,11 @@ pub fn mul_div_u64(a: u64, b: u64, d: u64) -> u64 {
 }
 
 fn validate_clean_id(val: &str, field: &str) -> Result<String, String> {
+    if val.contains('|') || val.contains('\0') {
+        return Err(format!("kairos r4: invalid {field}"));
+    }
     let trimmed = val.trim();
-    if trimmed.is_empty() || trimmed.len() > MAX_JOB_ID_LEN || trimmed.contains('|') || trimmed.contains('\0') {
+    if trimmed.is_empty() || trimmed.len() > MAX_JOB_ID_LEN {
         return Err(format!("kairos r4: invalid {field}"));
     }
     Ok(trimmed.to_string())
@@ -436,6 +439,9 @@ impl R4AuditEngine {
         }
         let (inviter_peer_id, inviter_lineage) = {
             let inviter = self.peers.get(&inv_id).ok_or_else(|| format!("kairos r4: unknown inviter \"{inv_id}\""))?;
+            if day < inviter.joined_day {
+                return Err("kairos r4: day cannot precede inviter.joined_day".to_string());
+            }
             let avail = inviter.reputation - inviter.staked_rep_locked;
             if inviter.reputation_debt > 0 || avail < stake_rep {
                 return Err("kairos r4: inviter lacks unlocked clean reputation".to_string());
@@ -540,6 +546,9 @@ impl R4AuditEngine {
                 return Err("kairos r4: current_day cannot precede bond.created_day".to_string());
             }
         }
+        if current_day < self.peers[&wid].joined_day {
+            return Err("kairos r4: current_day cannot precede peer.joined_day".to_string());
+        }
 
         if !diverged {
             self.record_resolved_job(jid.clone(), AuditVerdict::Clean);
@@ -560,7 +569,7 @@ impl R4AuditEngine {
                         gain = 0;
                     }
                 }
-                p.reputation += gain;
+                p.reputation = p.reputation.saturating_add(gain);
                 if p.audit_boost_bps > 0 {
                     p.audit_boost_bps = (p.audit_boost_bps - decay).max(0);
                 }
@@ -604,7 +613,7 @@ impl R4AuditEngine {
                 let rb = p.reputation;
                 let da = div_slash - p.reputation;
                 p.reputation = 0;
-                p.reputation_debt += da;
+                p.reputation_debt = p.reputation_debt.saturating_add(da);
                 (rb, da)
             };
             p.audit_boost_bps = (p.audit_boost_bps + slash_boost).min(BPS_DENOMINATOR);
@@ -644,7 +653,7 @@ impl R4AuditEngine {
                     if inv.reputation >= eff {
                         inv.reputation -= eff;
                     } else {
-                        inv.reputation_debt += eff - inv.reputation;
+                        inv.reputation_debt = inv.reputation_debt.saturating_add(eff - inv.reputation);
                         inv.reputation = 0;
                     }
                 }
@@ -696,7 +705,7 @@ impl R4AuditEngine {
             let rb = p.reputation;
             let da = div_slash - p.reputation;
             p.reputation = 0;
-            p.reputation_debt += da;
+            p.reputation_debt = p.reputation_debt.saturating_add(da);
             (rb, da)
         };
         p.audit_boost_bps = (p.audit_boost_bps + slash_boost).min(BPS_DENOMINATOR);
@@ -919,6 +928,21 @@ fn run_suite() -> String {
     assert!(should_audit_trigger);
     assert!(fresh_eng.should_audit_job("job|inject", "peer-alpha-01", "ep").is_err());
     assert!(fresh_eng.should_audit_job("job-1", "peer-alpha-01", "ep|inject").is_err());
+    assert!(fresh_eng.should_audit_job("\0job-1", "peer-alpha-01", "ep").is_err());
+    assert!(fresh_eng.should_audit_job("job-1\0", "peer-alpha-01", "ep").is_err());
+
+    // Round-6 H3 & M9 regressions: saturating arithmetic + chronological backdate guards
+    let mut r6 = R4AuditEngine::new("kairos-r6", "kairos-r6-gen").unwrap();
+    r6.register_founder("late-f", 50, i64::MAX - 5).unwrap();
+    assert!(r6.invite_peer("late-f", "early-c", 49, 10).is_err());
+    assert!(r6.resolve_audited_job("early-j", "late-f", false, 49).is_err());
+    r6.resolve_audited_job("sat-clean", "late-f", false, 50).unwrap();
+    assert_eq!(r6.peers["late-f"].reputation, i64::MAX);
+    r6.divergence_rep_slash = i64::MAX - 5;
+    r6.register_founder("debt-f", 0, 0).unwrap();
+    r6.resolve_audited_job("sat-s1", "debt-f", true, 1).unwrap();
+    r6.resolve_audited_job("sat-s2", "debt-f", true, 2).unwrap();
+    assert_eq!(r6.peers["debt-f"].reputation_debt, i64::MAX);
 
     let mut audited = 0u32;
     for i in 0..10_000 {

@@ -144,7 +144,7 @@ export declare class StakedProbationTree {
     taperEndDays?: number;
     residualBondBps?: number;
     maxFlagDepth?: number;
-  });
+  } | null);
   recordInvite(inviterId: string, inviteeId: string, day: number, stakedReputation: number): InviteBond;
   getBond(inviteeId: string): InviteBond | undefined;
   getInviter(peerId: string): string | undefined;
@@ -169,12 +169,12 @@ export declare class AdaptiveAuditEngine {
   readonly cleanBoostDecayBps: number;
   readonly demurrageBps: number;
   readonly graduationVerifiedJobs: number;
-  readonly probationTree: StakedProbationTree;
-  constructor(config?: AdaptiveAuditConfig);
+  constructor(config?: AdaptiveAuditConfig | null);
   registerFounder(peerId: string, day: number, initialRep: number): PeerAuditState;
   invitePeer(inviterId: string, inviteeId: string, day: number, stakeRep: number): PeerAuditState;
   getPeer(peerId: string): PeerAuditState | undefined;
   getBond(inviteeId: string): InviteBond | undefined;
+  effectiveBondStake(inviteeId: string, currentDay: number): number;
   getResolvedJobCount(): number;
   computeAuditRateBps(peerId: string): number;
   isE1DispatchEligible(peerId: string): boolean;

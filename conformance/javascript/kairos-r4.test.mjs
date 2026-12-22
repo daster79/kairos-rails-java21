@@ -8,6 +8,7 @@ import {
   BPS_DENOMINATOR,
   MAX_JOB_ID_LEN,
   MAX_RESOLVED_JOBS,
+  StakedProbationTree,
   applyFlatSybilInvariantDemurrage,
   applyFlatSybilInvariantDemurrageBigInt,
   computeAuditBucket,
@@ -72,12 +73,11 @@ test("ESM JS: anti-rehypothecation, single-slash lock, 3-hop chain, FIFO cap & H
   assert.equal(fifo.getResolvedJobCount(), MAX_RESOLVED_JOBS);
 
   // Regression: >> 32 JS shift-wrap guard when maxFlagDepth > 31
-  const deep = new AdaptiveAuditEngine({ maxTreeFlagDepth: 40 });
-  deep.registerFounder("d0", 0, 10_000);
+  const deep = new StakedProbationTree({ maxFlagDepth: 40 });
   for (let i = 0; i < 36; i++) {
-    deep.probationTree.recordInvite(`d${i}`, `d${i + 1}`, 1, 10);
+    deep.recordInvite(`d${i}`, `d${i + 1}`, 1, 10);
   }
-  const deepTargets = deep.probationTree.computeBidirectionalElevation("d0", 0x40000000);
+  const deepTargets = deep.computeBidirectionalElevation("d0", 0x40000000);
   assert.equal(deepTargets.length, 30);
   assert.equal(deepTargets[deepTargets.length - 1].depth, 30);
   assert.equal(deepTargets[deepTargets.length - 1].boostBps, 1);
@@ -100,4 +100,59 @@ test("ESM JS: deterministic SHA-256 golden vectors (8147 / 9400 / 356) and found
     sha256DomainHex("kairos-founder-lineage-v2", "kairos-r4-mainnet|peer-alpha-01").slice(0, 16),
     "cea95e4972e6084a",
   );
+});
+
+test("ESM JS Round-6: private probationTree, null opts, UTF-8 byte cap, saturation, effectiveBondStake & backdate guards", () => {
+  // Explicit null options handled cleanly
+  const nullEng = new AdaptiveAuditEngine(null);
+  assert.equal(nullEng.room, "kairos-r4-mainnet");
+  assert.equal(nullEng.probationTree, undefined);
+  const nullTree = new StakedProbationTree(null);
+  assert.equal(nullTree.fullBondDays, 90);
+
+  // UTF-8 byte-length cap & NUL rejection
+  assert.doesNotThrow(() =>
+    computeAuditBucket("kairos-r4-mainnet", "kairos-genesis-2026-v1", "😀".repeat(32), "peer-alpha-01", "ep"),
+  );
+  assert.throws(
+    () => computeAuditBucket("kairos-r4-mainnet", "kairos-genesis-2026-v1", "😀".repeat(33), "peer-alpha-01", "ep"),
+    /exceeds 128/,
+  );
+  assert.throws(() => computeAuditBucket("r", "g", "\0job-1", "w", "ep"), /NUL/);
+  assert.throws(() => computeAuditBucket("r", "g", "job-1\0", "w", "ep"), /NUL/);
+
+  // Direct engine.effectiveBondStake & strict validation before unknown-peer return
+  const eng = createDefaultR4AuditEngine();
+  assert.equal(eng.effectiveBondStake("peer-gamma-03", 420), 20);
+  assert.equal(eng.effectiveBondStake("unknown-peer-99", 420), 0);
+  assert.throws(() => eng.effectiveBondStake("bad|peer", 420), /delimiter/);
+  assert.throws(() => eng.effectiveBondStake("\0peer", 420), /NUL/);
+  assert.throws(() => eng.effectiveBondStake("unknown-peer-99", -1), /non-negative/);
+
+  // computeBidirectionalElevation validates originId and avoids 32-bit shift truncation
+  nullTree.recordInvite("a", "b", 0, 10);
+  assert.throws(() => nullTree.computeBidirectionalElevation("bad|origin", 2500), /delimiter/);
+  assert.equal(nullTree.computeBidirectionalElevation("a", 0x80000000)[0].boostBps, 0x40000000);
+
+  // Chronological backdate guards
+  const chrono = new AdaptiveAuditEngine();
+  chrono.registerFounder("late-founder", 50, 500);
+  assert.throws(() => chrono.invitePeer("late-founder", "early-child", 49, 50), /cannot precede inviter\.joinedDay/);
+  assert.equal(chrono.getPeer("late-founder").stakedRepLocked, 0);
+  assert.throws(() => chrono.resolveAuditedJob("early-clean", "late-founder", false, 49), /cannot precede peer\.joinedDay/);
+  assert.throws(() => chrono.resolveAuditedJob("early-slash", "late-founder", true, 49), /cannot precede peer\.joinedDay/);
+  chrono.invitePeer("late-founder", "valid-child", 50, 50);
+  chrono.resolveAuditedJob("early-clean", "late-founder", false, 50);
+
+  // Saturation at Number.MAX_SAFE_INTEGER
+  const satRep = new AdaptiveAuditEngine();
+  satRep.registerFounder("whale-rep", 0, Number.MAX_SAFE_INTEGER - 5);
+  satRep.resolveAuditedJob("sat-clean-1", "whale-rep", false, 1);
+  assert.equal(satRep.getPeer("whale-rep").reputation, Number.MAX_SAFE_INTEGER);
+
+  const satDebt = new AdaptiveAuditEngine({ divergenceRepSlash: Number.MAX_SAFE_INTEGER - 5 });
+  satDebt.registerFounder("debt-peer", 0, 0);
+  satDebt.resolveAuditedJob("sat-slash-1", "debt-peer", true, 1);
+  satDebt.resolveAuditedJob("sat-slash-2", "debt-peer", true, 2);
+  assert.equal(satDebt.getPeer("debt-peer").reputationDebt, Number.MAX_SAFE_INTEGER);
 });

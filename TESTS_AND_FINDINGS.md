@@ -17,17 +17,17 @@ Every language port in Kairos Rails R4 compiles with strict warning-as-error fla
 
 | # | Language | Source & Test Files | Compiler / Runtime Command | Pass Count | Wall Time | Sanitizers / Checks |
 | --- | --- | --- | --- | --- | ---: | --- |
-| 1a | **Java 21 (Engine)** | `KairosR4Engine.java` (1,035 LOC), `KairosR4TestSuite.java` (733 LOC) | `javac --release 21 -Xlint:all -Werror` | `8/8` conformance + `>>32` + 3-solver ODE + 4,500-node EV | `250.4 ms` | `0` warnings, `< 1e-6` ODE parity |
-| 1b | **Java 21 (Sidecar)** | `HardenedNdjsonSidecar.java` (953 LOC), `HardenedNdjsonSidecarTest.java` (525 LOC) | `javac --release 21 -Xlint:all -Werror` | `26/26` PASS | `164.3 ms` | Strict UTF-8, RFC 8259, P-256 low-S |
+| 1a | **Java 21 (Engine)** | `KairosR4Engine.java` (1,078 LOC), `KairosR4TestSuite.java` (792 LOC) | `javac --release 21 -Xlint:all -Werror` | `8/8` conformance + `>>32` + Round-6 + 3-solver ODE + 4,500-node EV | `250.4 ms` | `0` warnings, `< 1e-6` ODE parity |
+| 1b | **Java 21 (Sidecar)** | `HardenedNdjsonSidecar.java` (973 LOC), `HardenedNdjsonSidecarTest.java` (662 LOC) | `javac --release 21 -Xlint:all -Werror` | `32/32` PASS | `164.3 ms` | Strict UTF-8, RFC 8259, P-256 low-S, `MAX_PEERS` |
 | 1c | **Java 21 (`jlink`)** | `java.base,jdk.crypto.ec` (`28M` / `28,704 KiB`, `zip-9`) | `jlink` + `-XX:+UseSerialGC -Xms16m -Xmx64m` | Live `health` + `audit_bucket=8147` PASS | `545.2 ms` | `91.5%` smaller than `330M` full JDK |
-| 2 | **TypeScript** | `kairos-r4.ts` (901 LOC), `kairos-r4.test.mjs` (275 LOC), `emit_conformance.mjs` | `node --test` + `node emit_conformance.mjs` | `7/7` tests + `8/8` emitter PASS | `211.3 ms` / `125.1 ms` | `diff -u`: `0` bytes |
-| 3 | **JavaScript ESM** | `index.mjs` (652 LOC), `index.d.ts` (188 LOC), `kairos-r4.test.mjs` (103 LOC) | `node --test` + `npm pack --dry-run` | `3/3` tests + `8/8` emitter + npm pack PASS | `151.0 ms` / `75.4 ms` | `8.2 kB` tarball (`31.6 kB` unpacked), `0` deps |
-| 4 | **ISO C11** | `conformance/c11/kairos_r4.c` (892 LOC) | `cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` | `8/8` PASS | `190.6 ms` | ASan + UBSan clean, `0` warnings |
-| 5 | **C++20** | `conformance/cpp/kairos_r4.cpp` (771 LOC) | `c++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` | `8/8` PASS | `231.3 ms` | ASan + UBSan clean (incl. `nullptr` SHA-256), `0` warnings |
-| 6 | **Go** | `kairos_r4.go` (765 LOC), `kairos_r4_test.go` (84 LOC) | `go vet ./...` + `go test -race -count=1 ./...` + `go run .` | `3/3` Go tests + `8/8` conformance PASS | `1.199 s` (`-race`), `202.2 ms` (bin) | `go vet` clean + 8-goroutine `-race` clean |
-| 7 | **Rust** | `conformance/rust/kairos_r4.rs` (968 LOC) | `rustc --test -D warnings` + `rustc -O -D warnings` | `1/1` test (`0.17s`) + `8/8` conformance PASS | `173.0 ms` (bin) | `0` warnings, `0` external crates |
+| 2 | **TypeScript** | `kairos-r4.ts` (927 LOC), `kairos-r4.test.mjs` (334 LOC), `emit_conformance.mjs` (133 LOC) | `node --test` + `node emit_conformance.mjs` | `8/8` tests + `8/8` emitter PASS | `158.8 ms` / `125.1 ms` | `diff -u`: `0` bytes |
+| 3 | **JavaScript ESM** | `index.mjs` (679 LOC), `index.d.ts` (188 LOC), `kairos-r4.test.mjs` (158 LOC), `emit_conformance.mjs` (118 LOC) | `node --test` + `npm pack --dry-run` | `4/4` tests + `8/8` emitter + npm pack PASS | `100.0 ms` / `75.4 ms` | `8.5 kB` tarball (`32.9 kB` unpacked), `0` deps |
+| 4 | **ISO C11** | `conformance/c11/kairos_r4.c` (955 LOC) | `cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` | `8/8` + 132k HT churn + streaming SHA-256 PASS | `190.6 ms` | ASan + UBSan clean, `0` warnings |
+| 5 | **C++20** | `conformance/cpp/kairos_r4.cpp` (803 LOC) | `c++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` | `8/8` + saturation + backdate PASS | `231.3 ms` | ASan + UBSan clean (incl. `nullptr` SHA-256), `0` warnings |
+| 6 | **Go** | `kairos_r4.go` (782 LOC), `kairos_r4_test.go` (149 LOC) | `go vet ./...` + `go test -race -count=1 ./...` + `go run .` | `4/4` Go tests + `8/8` conformance PASS | `1.553 s` (`-race`), `202.2 ms` (bin) | `go vet` clean + 8-goroutine `-race` clean |
+| 7 | **Rust** | `conformance/rust/kairos_r4.rs` (992 LOC) | `rustc --test -D warnings` + `rustc -O -D warnings` | `1/1` test (`0.13s`) + `8/8` conformance PASS | `173.0 ms` (bin) | `0` warnings, `0` external crates |
 
-Total verified source + test footprint across all 7 languages: **`8,845` lines of code**.
+Total verified source + test footprint across all 7 languages: **`9,723` lines of code** (`3,505` Java 21 + `1,394` TS + `1,143` JS/ESM + `955` C11 + `803` C++20 + `931` Go + `992` Rust).
 
 ---
 
@@ -63,7 +63,7 @@ Total verified source + test footprint across all 7 languages: **`8,845` lines o
 7. **Auditor Slashing & Hop-2 Persistence**: `resolveAuditorSlash` on `peer-delta-04` adds `100` debt, bars E1, sets `10,000 bps`; hop-2 grandparent `peer-alpha-01` retains `1,425 bps` (`800 + 625`).
 8. **Deterministic SHA-256 Sampling Golden Vectors, Pipe/NUL Rejection & Statistical Uniformity**: Exact verification of buckets `8147`, `9400`, `356`; rejection of `|` and `\0` in `jobId`, `workerId`, and `epochEntropy`; 10,000-job binomial sanity check at `800 bps` within `[720, 880]`.
 
-### 3.2 Java 21 Hardened NDJSON Sidecar Suite (`HardenedNdjsonSidecarTest`, `26 / 26` PASS)
+### 3.2 Java 21 Hardened NDJSON Sidecar Suite (`HardenedNdjsonSidecarTest`, `32 / 32` PASS)
 
 | # | Test Name | Security Property Verified |
 | --- | --- | --- |
@@ -93,20 +93,27 @@ Total verified source + test footprint across all 7 languages: **`8,845` lines o
 | `24` | `24_serve_invalid_json_returns_error_and_recovers` | Emits error JSON on syntax/duplicate-key lines and recovers cleanly |
 | `25` | `25_serve_backdated_slash_returns_error_without_mutating_state` | Backdated `current_day=19` rejected atomically; same `job_id` succeeds at `current_day=420` |
 | `26` | `26_register_founder_and_long_overflow_rejected` | `register_founder` succeeds; `9223372036854775808` (`Long.MAX_VALUE + 1`) rejected |
+| `27` | `27_nul_c0_bypass_and_utf8_byte_length_rejected` | Rejects leading/trailing/wrapped `\u0000`, prevents C0 `0x01` aliasing, enforces 128-byte UTF-8 ID cap (32 vs 33 emojis) |
+| `28` | `28_empty_payload_and_empty_epoch_entropy_supported_while_missing_or_null_rejected` | Accepts `""` for `payload` (`sign_low_s`/`verify_low_s`) and `epoch_entropy` (`audit_bucket`); rejects missing, `null`, or non-string |
+| `29` | `29_effective_bond_stake_validation_and_chronological_backdate_guards` | Validates `invitee_id` & `current_day >= 0` before returning `0`; enforces `day >= inviter.joinedDay` and `current_day >= peer.joinedDay` |
+| `30` | `30_non_rfc8259_blank_lines_rejected_and_strict_lf_output` | Rejects `\u000B`, `\u000C`, `\u3000` lines instead of silently skipping; verifies strict `\n` (zero `\r`) NDJSON replies |
+| `31` | `31_explicit_null_in_optional_fields_and_strict_unpadded_b64u_pubkey` | Rejects explicit JSON `null` in optional numeric fields; rejects padded (`=`) and non-canonical trailing-bit P-256 base64url keys |
+| `32` | `32_max_peers_cap_enforced_preventing_oom` | Enforces `MAX_PEERS = 65,536` on both `register_founder` and `invite_peer`, preventing `-Xmx64m` heap exhaustion |
 
 ### 3.3 Java 21 Simulation, ODE & Microbenchmark Measurements
 
 | Evaluation | Measured Output |
 | --- | --- |
 | **30% Sybil Wave 60-Month ODE** (RK4, RK45, Exact) | R4: `min=0.9229`, `final=0.9920` vs Unprotected: `min=0.2782`, `final=0.7908` (all 3 solvers agree `< 1e-6`) |
-| **45% Sleeper-Cell Day-420 Simulation** (`4,500` sleepers, 30 rounds) | R4: `caught=4500/4500`, `avgJobs=4.49`, net EV **`-€11.77M`** vs Unprotected **`+€3.14M`** |
-| **Java 21 Microbenchmarks** (`KairosR4TestSuite --bench`) | `shouldAuditJob`: `1.88M–2.01M ops/s` (`0.50–0.53 µs/op`); `resolveAuditedJob`: `8.13M–10.61M ops/s`; `demurrage`: `124.8M–136.5M ops/s` |
+| **45% Sleeper-Cell Day-420 Simulation** (`4,500` sleepers, 30 rounds) | R4: `caught=4500/4500`, `avgJobs=4.49`, net EV **`-€11.77M`** (`-€6.37M` rational first-catch bound) vs Unprotected **`+€3.14M`** |
+| **Java 21 Microbenchmarks** (`KairosR4TestSuite --bench`) | `shouldAuditJob`: `1.88M–4.47M ops/s` (`0.22–0.53 µs/op`); `resolveAuditedJob`: `8.13M–10.61M ops/s`; `demurrage`: `124.8M–367.1M ops/s` |
 
-### 3.4 Go Race-Detector Suite (`conformance/go/kairos_r4_test.go`, `3 / 3` PASS)
+### 3.4 Go Race-Detector Suite (`conformance/go/kairos_r4_test.go`, `4 / 4` PASS)
 
 - `TestCanonicalConformanceSuite`: Verifies all 8 conformance groups and canonical JSON markers.
 - `TestOverflowFreeBondAndDemurrageEdges`: Verifies `math.MaxInt64` demurrage (`46116860184273879`) and Day-227 / Day-420 bond taper boundaries via `math/bits.Mul64`/`Div64`.
 - `TestConcurrentReadOnlyAuditSamplingRaceFree`: Spawns 8 goroutines × 200 iterations executing `computeAuditBucket` and `ShouldAuditJob` concurrently under `go test -race -count=1 ./...` (`0` data races).
+- `TestRound6SaturationBackdateAndRingBuffer`: Verifies `satAddI64` saturation at `math.MaxInt64`, chronological backdate guards, NUL rejection, and fixed `[MaxResolvedJobs]string` ring buffer wraparound over `131,079` jobs.
 
 ---
 
@@ -127,3 +134,9 @@ Total verified source + test footprint across all 7 languages: **`8,845` lines o
 | **F-11** | `P256LowS` (Java 21) | **ECDSA high-S signature malleability** (`(r, n - s)` accepted alongside `(r, s)`) | Standard JCA `SHA256withECDSAinP1363Format` verifies both low-S and high-S signatures | Normalized signing output to $s \le \lfloor n/2 \rfloor$ and strictly rejected $s > \lfloor n/2 \rfloor$ in `verifyLowS` (Test `02`) |
 | **F-12** (`Round-4 H5`) | `kairos_r4.cpp` (C++20) | **UBSan null-pointer `memcpy` UB** when hashing empty default-constructed `std::string_view{}` | `std::memcpy(dst, nullptr, 0)` is undefined behavior in C/C++ | Guarded `if (len == 0 \|\| data == nullptr) return;` in `Sha256::update` + dedicated UBSan regression check |
 | **F-13** | Verification Build & Harness | **Java Javadoc `\uXXXX` lexical error, ODE discontinuity straddling at `t=18/36`, sleeper double-count, and Rust `non-fmt-panics`** | JLS §3.3 parses `\u` inside comments; closed interval `[18, 36]` straddled RK4/RK45 boundaries; sleeper loop incremented `caughtR4` on both 1st and 2nd slashes; Rust 2015/2018 rejected single-arg `assert!(..., "audited={audited}")` | Fixed Javadoc wording, split ODE into exact piecewise-smooth segments verified against closed-form to `< 1e-6`, tracked distinct `caughtOnce` & `barredR4` nodes, and updated Rust `assert!` to `"audited={}", audited` |
+| **F-14** (`Round-6 H2`) | `KairosR4Engine.java` + TS/JS | **NUL & C0 control bypass via `String.trim()` and UTF-16 vs UTF-8 ID length differential** | Java `String.trim()` strips all chars `<= 0x20` including `\0` and C0 controls (`"\0job-1".trim() == "job-1"`); Java/TS/JS measured UTF-16 code units while C11/C++20/Go/Rust measured UTF-8 bytes | Checked `\|` and `\0` before trimming, replaced all `.trim()` sites in Java with explicit `trimAsciiWhitespace`, and enforced 128 UTF-8 byte length across all 7 languages (Sidecar Test `27`) |
+| **F-15** (`Round-6 H3/H4`) | All 6 Non-Java Ports & `verify_all.sh` | **64-bit `reputation`/`reputationDebt` signed overflow & Node `JSON.parse` precision loss above `2^53 - 1`** | Non-Java ports used plain `+` on `reputation`/`reputationDebt`; `verify_all.sh` used JS `JSON.parse` which silently rounded 64-bit integers `46116860184273879` and `1844674407370955161` | Added `sat_add_i64` / `satAddI64` / `.saturating_add` / `satAddSafeInt` across all 6 ports + regression tests; switched `verify_all.sh` to exact Python arbitrary-precision type & key-set validation |
+| **F-16** (`Round-6 M5/M6`) | Java 21 / TS / JS & Sidecar | **Mutable `probationTree` exposure, non-atomic `invitePeer` lock update, unbounded peer map, and unchecked `effectiveBondStake`** | Exposing mutable `probationTree` allowed bypassing engine invariants; incrementing `stakedRepLocked` before `recordInvite` risked lock drift; unbounded `peers` risked `-Xmx64m` OOM; `effectiveBondStake` skipped validation for unknown IDs | Encapsulated `probationTree`, exposed `engine.effectiveBondStake(...)`, reordered `recordInvite` before `stakedRepLocked`, enforced `MAX_PEERS = 65,536`, and validated `inviteeId` & `currentDay >= 0` first (Sidecar Tests `29`, `32`) |
+| **F-17** (`Round-6 M7/M8`) | C11, Go, Sidecar & `Dockerfile.jlink` | **C11 1024-byte SHA-256 stack cap & `-2` HT tombstones; Go slice backing retention; empty sidecar strings; `Dockerfile.jlink` musl/CA hardening** | C11 `snprintf(msg[1024])` rejected long entropy and `-2` tombstones degraded lookups after >131k churn; Go `s = s[1:]` pinned evicted strings; sidecar rejected `""` payload/entropy; Dockerfile omitted `libc.musl-*`, stage-1 `jlink` smoke test, `cp -L`, and `WORKDIR` | Streamed SHA-256 & implemented Knuth backward-shift HT deletion + `bond_count` cap in C11; switched Go to `[MaxResolvedJobs]string` ring buffer; added `requireNonNullString` in sidecar (Test `28`); hardened `Dockerfile.jlink` |
+| **F-18** (`Round-6 M9/L10`) | All 7 Ports & Sidecar | **Chronological backdating (`day < joinedDay`), non-RFC-8259 blank lines, CRLF output, explicit `null` optionals, and non-canonical base64url keys** | Founders lacked `currentDay >= joinedDay` guard and `invitePeer` lacked `day >= inviter.joinedDay`; `String.isBlank()` skipped `\u000B`/`\u000C`/`\u3000`; `out.newLine()` was platform-dependent; optional extractors accepted `null`; base64url allowed padding/trailing bits | Enforced chronological backdate guards across all 7 ports; added strict RFC 8259 blank check, `\n` framing, single-hash `audit_bucket`, `containsKey` null checks, and canonical 87-char unpadded base64url verification (Sidecar Tests `29`–`31`) |
+| **F-19** (`Round-6 C1/L12`) | `publish-checklist.sh` | **Private identifier leak inside clean-room regex & dirty-tree / untracked HF upload hazard** | `CLEAN_ROOM_PAT` embedded non-generic terms; checklist did not block dirty trees or stage tracked-only files for HF upload | Replaced `CLEAN_ROOM_PAT` with strictly generic open-source hygiene patterns + optional `EXTRA_CLEAN_ROOM_PAT`, added `git status --porcelain` gate, and staged tracked-only `git archive` HF upload command |

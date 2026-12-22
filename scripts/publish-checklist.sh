@@ -16,7 +16,7 @@ echo " Kairos Rails R4 — Open-Source MIT Release Pre-Flight Checklist (DRY-RUN
 echo "================================================================================"
 echo ""
 
-echo "[1/4] License Hygiene Audit (verify MIT everywhere, zero non-MIT license leftovers)..."
+echo "[1/5] License Hygiene Audit (verify MIT everywhere, zero non-MIT license leftovers)..."
 NON_MIT_PAT="Apach""e-2\.0|Apach""e License"
 if grep -rnE "$NON_MIT_PAT" "$ROOT" --exclude-dir=.git --exclude="publish-checklist.sh" >/dev/null 2>&1; then
   echo "  FAIL: Found leftover non-MIT license reference!" >&2
@@ -25,25 +25,28 @@ if grep -rnE "$NON_MIT_PAT" "$ROOT" --exclude-dir=.git --exclude="publish-checkl
 fi
 echo "  PASS: MIT license clean (zero non-MIT license references)."
 
-echo "[2/4] Clean-Room Boundary Audit (zero closed-source hardware/business/secret leaks)..."
-CLEAN_ROOM_PAT='\bt''ing\b|t''ing-|t''ingd|t''ingos|License''Ref-|Proprie''tary|rack''-share|thermal ''arbitrage|terra''form|cloud-''marketplace|Swarm''Tube|special''5k'
+echo "[2/5] Open-Source Clean-Room & Secret Hygiene Audit (generic patterns + optional EXTRA_CLEAN_ROOM_PAT)..."
+CLEAN_ROOM_PAT='LicenseRef-|Proprietary|BEGIN .* PRIVATE KEY|AKIA[0-9A-Z]{16}|/Users/|/home/'
+if [ -n "${EXTRA_CLEAN_ROOM_PAT:-}" ]; then
+  CLEAN_ROOM_PAT="${CLEAN_ROOM_PAT}|${EXTRA_CLEAN_ROOM_PAT}"
+fi
 if grep -rniE "$CLEAN_ROOM_PAT" \
   "$ROOT" --exclude-dir=.git --exclude="publish-checklist.sh" >/dev/null 2>&1; then
-  echo "  FAIL: Potential clean-room leakage detected!" >&2
+  echo "  FAIL: Potential clean-room or secret leakage detected!" >&2
   grep -rniE "$CLEAN_ROOM_PAT" \
     "$ROOT" --exclude-dir=.git --exclude="publish-checklist.sh" >&2
   exit 1
 fi
-echo "  PASS: Clean-room boundary verified (0 matches)."
+echo "  PASS: Open-source clean-room & secret hygiene verified (0 matches)."
 
-echo "[3/4] npm Package Tarball Dry-Run (conformance/javascript -> kairos-rails-r4)..."
+echo "[3/5] npm Package Tarball Dry-Run (conformance/javascript -> kairos-rails-r4)..."
 if command -v npm >/dev/null 2>&1; then
   (cd "$ROOT/conformance/javascript" && npm pack --dry-run --cache "$TMP_CACHE" 2>&1 | sed 's/^/  /')
 else
   echo "  SKIP: npm CLI not found on PATH."
 fi
 
-echo "[4/4] Git Remote Safety Check (confirm local-only before manual publish)..."
+echo "[4/5] Git Remote Safety Check (confirm local-only before manual publish)..."
 if [ -d "$ROOT/.git" ]; then
   REMOTES="$(git -C "$ROOT" remote -v || true)"
   if [ -z "$REMOTES" ]; then
@@ -52,6 +55,19 @@ if [ -d "$ROOT/.git" ]; then
     echo "  INFO: Existing remotes:"
     echo "$REMOTES" | sed 's/^/    /'
   fi
+else
+  echo "  INFO: Not yet a git repository."
+fi
+
+echo "[5/5] Git Working-Tree Cleanliness Check (git status --porcelain)..."
+if [ -d "$ROOT/.git" ]; then
+  DIRTY="$(git -C "$ROOT" status --porcelain || true)"
+  if [ -n "$DIRTY" ]; then
+    echo "  FAIL: Working tree is dirty! Commit or clean untracked/modified files before publishing:" >&2
+    echo "$DIRTY" | sed 's/^/    /' >&2
+    exit 1
+  fi
+  echo "  PASS: Working tree is clean (git status --porcelain empty)."
 else
   echo "  INFO: Not yet a git repository."
 fi
@@ -71,8 +87,9 @@ cat <<'EOF'
 2) Publish JavaScript ESM package `kairos-rails-r4` to npm (MIT, public):
    (cd conformance/javascript && npm publish --access public)
 
-3) Upload dataset/benchmark & model-card repository to Hugging Face:
-   huggingface-cli upload <YOUR_HF_ORG>/kairos-rails-r4-benchmarks . --repo-type dataset --commit-message "Release Kairos Rails R4 v4.0.0 (MIT)" && huggingface-cli upload <YOUR_HF_ORG>/kairos-rails-r4-benchmarks HUGGINGFACE_CARD.md README.md --repo-type dataset --commit-message "Set Hugging Face dataset card"
+3) Upload dataset/benchmark & model-card repository to Hugging Face (tracked files only):
+   STAGE="$(mktemp -d)" && git archive --format=tar HEAD | tar -x -C "$STAGE" && cp "$STAGE/HUGGINGFACE_CARD.md" "$STAGE/README.md" && hf upload <YOUR_HF_ORG>/kairos-rails-r4-benchmarks "$STAGE" --repo-type dataset --commit-message "Release Kairos Rails R4 v4.0.0 (MIT)" && rm -rf "$STAGE"
+   # Note: use `huggingface-cli upload` in place of `hf upload` on older huggingface_hub installs.
 
 ================================================================================
 DRY_RUN_ONLY=true — zero network calls or pushes were performed.

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Kairos Rails Contributors
 //
 // Standalone zero-dependency Go conformance engine & canonical JSON parity runner
-// for Kairos Rails R4. Bit-for-bit identical to Java 21, TypeScript, Rust, and C++20.
+// for Kairos Rails R4. Bit-for-bit identical to Java 21, TypeScript, JavaScript (ESM), ISO C11, C++20, and Rust.
 
 package main
 
@@ -83,6 +83,13 @@ func sha256DomainHex(domain string, payload []byte) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+func satAddI64(a, b int64) int64 {
+	if b > 0 && a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
 func mulDivBps(x int64, bps int) int64 {
 	if x <= 0 || bps <= 0 {
 		return 0
@@ -160,16 +167,16 @@ func applyFlatSybilInvariantDemurrage(liquidCents, escrowedCents int64, demurrag
 	}
 	burnLiq := mulDivBps(liquidCents, demurrageBps)
 	burnEsc := mulDivBps(escrowedCents, demurrageBps)
-	totalBurn := burnLiq + burnEsc
-	if burnLiq > math.MaxInt64-burnEsc {
-		totalBurn = math.MaxInt64
-	}
+	totalBurn := satAddI64(burnLiq, burnEsc)
 	return liquidCents - burnLiq, escrowedCents - burnEsc, totalBurn
 }
 
 func validateCleanID(val, field string) (string, error) {
+	if strings.ContainsAny(val, "|\x00") {
+		return "", fmt.Errorf("kairos r4: invalid %s", field)
+	}
 	id := strings.TrimSpace(val)
-	if id == "" || len(id) > MaxJobIDLength || strings.ContainsAny(id, "|\x00") {
+	if id == "" || len(id) > MaxJobIDLength {
 		return "", fmt.Errorf("kairos r4: invalid %s", field)
 	}
 	return id, nil
@@ -219,7 +226,8 @@ type R4AuditEngine struct {
 	children           map[string][]string
 	bonds              map[string]*InviteBond
 	resolvedJobs       map[string]AuditVerdict
-	resolvedOrder      []string
+	resolvedRing       [MaxResolvedJobs]string
+	resolvedHead       int
 }
 
 func NewR4AuditEngine(room, genesisID string) (*R4AuditEngine, error) {
@@ -310,6 +318,9 @@ func (e *R4AuditEngine) InvitePeer(inviterID, inviteeID string, day, stakeRep in
 	if !ok {
 		return fmt.Errorf("kairos r4: unknown inviter %q", invID)
 	}
+	if day < inviter.JoinedDay {
+		return errors.New("kairos r4: day cannot precede inviter.JoinedDay")
+	}
 	if _, exists := e.peers[id]; exists {
 		return fmt.Errorf("kairos r4: duplicate peer %q", id)
 	}
@@ -392,13 +403,16 @@ func (e *R4AuditEngine) ShouldAuditJob(jobID, workerID, epochEntropy string) (bo
 }
 
 func (e *R4AuditEngine) recordResolvedJob(jobID string, v AuditVerdict) {
-	if len(e.resolvedOrder) >= MaxResolvedJobs {
-		evict := e.resolvedOrder[0]
-		e.resolvedOrder = e.resolvedOrder[1:]
+	if len(e.resolvedJobs) >= MaxResolvedJobs {
+		evict := e.resolvedRing[e.resolvedHead]
 		delete(e.resolvedJobs, evict)
+		e.resolvedRing[e.resolvedHead] = jobID
+		e.resolvedHead = (e.resolvedHead + 1) % MaxResolvedJobs
+	} else {
+		idx := (e.resolvedHead + len(e.resolvedJobs)) % MaxResolvedJobs
+		e.resolvedRing[idx] = jobID
 	}
 	e.resolvedJobs[jobID] = v
-	e.resolvedOrder = append(e.resolvedOrder, jobID)
 }
 
 func (e *R4AuditEngine) ResolveAuditedJob(jobID, workerID string, diverged bool, currentDay int64) (AuditResolution, error) {
@@ -423,6 +437,9 @@ func (e *R4AuditEngine) ResolveAuditedJob(jobID, workerID string, diverged bool,
 	if bond, hasBond := e.bonds[wid]; hasBond && currentDay < bond.CreatedDay {
 		return AuditResolution{}, errors.New("kairos r4: currentDay cannot precede bond.CreatedDay")
 	}
+	if currentDay < p.JoinedDay {
+		return AuditResolution{}, errors.New("kairos r4: currentDay cannot precede peer.JoinedDay")
+	}
 
 	if !diverged {
 		e.recordResolvedJob(jid, VerdictClean)
@@ -438,7 +455,7 @@ func (e *R4AuditEngine) ResolveAuditedJob(jobID, workerID string, diverged bool,
 				gain = 0
 			}
 		}
-		p.Reputation += gain
+		p.Reputation = satAddI64(p.Reputation, gain)
 		if p.AuditBoostBps > 0 {
 			p.AuditBoostBps -= e.cleanBoostDecayBps
 			if p.AuditBoostBps < 0 {
@@ -466,7 +483,7 @@ func (e *R4AuditEngine) ResolveAuditedJob(jobID, workerID string, diverged bool,
 		repBurned = p.Reputation
 		debtAdded = e.divergenceRepSlash - p.Reputation
 		p.Reputation = 0
-		p.ReputationDebt += debtAdded
+		p.ReputationDebt = satAddI64(p.ReputationDebt, debtAdded)
 	}
 	p.AuditBoostBps += e.slashAuditBoostBps
 	if p.AuditBoostBps > BpsDenominator {
@@ -488,7 +505,7 @@ func (e *R4AuditEngine) ResolveAuditedJob(jobID, workerID string, diverged bool,
 				if inv.Reputation >= eff {
 					inv.Reputation -= eff
 				} else {
-					inv.ReputationDebt += eff - inv.Reputation
+					inv.ReputationDebt = satAddI64(inv.ReputationDebt, eff-inv.Reputation)
 					inv.Reputation = 0
 				}
 			}
@@ -537,7 +554,7 @@ func (e *R4AuditEngine) ResolveAuditorSlash(jobID, auditorID string) (AuditResol
 		repBurned = p.Reputation
 		debtAdded = e.divergenceRepSlash - p.Reputation
 		p.Reputation = 0
-		p.ReputationDebt += debtAdded
+		p.ReputationDebt = satAddI64(p.ReputationDebt, debtAdded)
 	}
 	p.AuditBoostBps += e.slashAuditBoostBps
 	if p.AuditBoostBps > BpsDenominator {

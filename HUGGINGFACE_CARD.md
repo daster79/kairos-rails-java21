@@ -33,9 +33,9 @@ This repository bundles deterministic test vectors, cross-language conformance o
 | Path | Description |
 | --- | --- |
 | `conformance/vectors/kairos_r4_vectors.json` | Canonical `kairos-rails-r4-conformance-v1` constants, SHA-256 sampling vectors (`8147`, `9400`, `356`), domain-hash lineage vector (`cea95e4972e6084a`), and 34-field expected canonical conformance JSON |
-| `java21/src/main/java/org/kairos/rails/` | Java 21 LTS reference engine (`KairosR4Engine.java`), hardened RFC 8259 + SunEC NIST P-256 low-S NDJSON sidecar (`HardenedNdjsonSidecar.java`), 26-test sidecar suite, and ODE + 4,500-node Day-420 sleeper-cell simulation & microbenchmark suite |
+| `java21/src/main/java/org/kairos/rails/` | Java 21 LTS reference engine (`KairosR4Engine.java`), hardened RFC 8259 + SunEC NIST P-256 low-S NDJSON sidecar (`HardenedNdjsonSidecar.java`), 32-test sidecar suite, and ODE + 4,500-node Day-420 sleeper-cell simulation & microbenchmark suite |
 | `java21/Dockerfile.jlink` | Reproducible 3-stage distroless `FROM scratch` container packaging `java.base,jdk.crypto.ec` (`28M` uncompressed locally vs `330M` full JDK) |
-| `conformance/{typescript,javascript,c11,cpp,go,rust}/` | Six zero-dependency polyglot conformance implementations verified bit-for-bit identical to Java 21 (including publish-ready MIT npm package `kairos-rails-r4` at `8.2 kB` packed) |
+| `conformance/{typescript,javascript,c11,cpp,go,rust}/` | Six zero-dependency polyglot conformance implementations verified bit-for-bit identical to Java 21 (including publish-ready MIT npm package `kairos-rails-r4` at `8.5 kB` packed) |
 | `WHITEPAPER.md` & `TESTS_AND_FINDINGS.md` | Formal specification, proofs, complete test catalog, and adversarial security review findings |
 | `scripts/verify_all.sh` | Single-command 7-language compiler, sanitizer, race-detector, parity, and live `jlink` verification script |
 
@@ -47,7 +47,7 @@ Measured on `Darwin 27.3.0 arm64` (OpenJDK `21.0.12.1`, Node `v22.23.4`, Apple c
 | --- | --- |
 | **7-Language Canonical JSON Parity (`diff -u`)** | `0 bytes` across Java 21, TS, JS/ESM, ISO C11, C++20, Go, Rust (`34/34` vector fields) |
 | **Canonical 938-Byte Output SHA-256** | `c25f4b7b7f490908019b3915543bd02e2957ae702bb03cc6ec3a0217971f3854` |
-| **Java 21 Hardened NDJSON Sidecar Suite** | `26 / 26` PASS (`164.3 ms`) |
+| **Java 21 Hardened NDJSON Sidecar Suite** | `32 / 32` PASS (`164.3 ms`) |
 | **Minimal `jlink` Runtime (`java.base,jdk.crypto.ec`)** | **`28M`** (`28,704 KiB`) vs **`330M`** full OpenJDK 21 (**91.5% reduction**) |
 | **Java 21 Throughput (`shouldAuditJob` / `resolveAuditedJob` / `demurrage`)** | `1.88M–2.01M ops/s` / `8.13M–10.61M ops/s` / `124.8M–136.5M ops/s` |
 | **60-Month 30% Sybil Wave ODE (RK4 = RK45 = Exact, `< 1e-6`)** | **R4:** `min 0.9229`, `final 0.9920` vs **Unprotected:** `min 0.2782`, `final 0.7908` |

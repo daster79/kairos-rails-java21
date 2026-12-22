@@ -6,10 +6,12 @@
  * (TypeScript / Node 22+, zero external runtime dependencies — uses `node:crypto` only).
  *
  * Bit-for-bit compatible with:
- *   - Java 21: `java21/src/main/java/org/kairos/rails/KairosR4Engine.java`
- *   - Go:      `conformance/go/kairos_r4.go`
- *   - Rust:    `conformance/rust/kairos_r4.rs`
- *   - C++20:   `conformance/cpp/kairos_r4.cpp`
+ *   - Java 21:    `java21/src/main/java/org/kairos/rails/KairosR4Engine.java`
+ *   - JavaScript: `conformance/javascript/index.mjs`
+ *   - ISO C11:    `conformance/c11/kairos_r4.c`
+ *   - C++20:      `conformance/cpp/kairos_r4.cpp`
+ *   - Go:         `conformance/go/kairos_r4.go`
+ *   - Rust:       `conformance/rust/kairos_r4.rs`
  */
 
 import { createHash } from "node:crypto";
@@ -26,7 +28,7 @@ export const MAX_TREE_FLAG_DEPTH = 3;
 /** Bounded FIFO capacity for resolved job replay protection. */
 export const MAX_RESOLVED_JOBS = 65_536;
 
-/** Maximum trimmed identifier length in characters. */
+/** Maximum trimmed identifier length in UTF-8 bytes. */
 export const MAX_JOB_ID_LEN = 128;
 
 export type AuditVerdict = "CLEAN" | "WORKER_SLASHED" | "AUDITOR_SLASHED";
@@ -155,17 +157,24 @@ function requireCleanId(value: string, label: string, maxLen = MAX_JOB_ID_LEN): 
   if (typeof value !== "string") {
     throw new TypeError(`kairos r4: ${label} must be a string`);
   }
+  if (value.includes("|") || value.includes("\0")) {
+    throw new Error(`kairos r4: ${label} must not contain '|' delimiter or NUL`);
+  }
   const trimmed = value.trim();
   if (!trimmed) {
     throw new Error(`kairos r4: empty ${label}`);
   }
-  if (trimmed.length > maxLen) {
-    throw new RangeError(`kairos r4: ${label} exceeds ${maxLen} characters`);
-  }
-  if (trimmed.includes("|") || trimmed.includes("\0")) {
-    throw new Error(`kairos r4: ${label} must not contain '|' delimiter or NUL`);
+  if (Buffer.byteLength(trimmed, "utf8") > maxLen) {
+    throw new RangeError(`kairos r4: ${label} exceeds ${maxLen} UTF-8 bytes`);
   }
   return trimmed;
+}
+
+function satAddSafeInt(a: number, b: number): number {
+  if (b > 0 && a > Number.MAX_SAFE_INTEGER - b) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  return Math.min(Number.MAX_SAFE_INTEGER, a + b);
 }
 
 function rejectPipeAndNul(value: string, label: string): void {
@@ -200,8 +209,8 @@ export function sha256DomainHex(domain: string, payload: Uint8Array | string): s
 }
 
 /**
- * Computes the deterministic SHA-256 audit sampling bucket in `[0, 9999]`, matching Java 21, Go,
- * Rust, and C++20 bit-for-bit. Rejects `|` delimiter and NUL injection across all inputs.
+ * Computes the deterministic SHA-256 audit sampling bucket in `[0, 9999]`, matching Java 21,
+ * JavaScript (ESM), ISO C11, C++20, Go, and Rust bit-for-bit. Rejects `|` delimiter and NUL injection.
  */
 export function computeAuditBucket(
   room: string,
@@ -427,7 +436,9 @@ export class StakedProbationTree {
   }
 
   effectiveBondStake(inviteeId: string, currentDay: number): number {
-    const bond = this.bonds.get(inviteeId.trim());
+    const id = requireCleanId(inviteeId, "inviteeId");
+    requireNonNegInt(currentDay, "currentDay");
+    const bond = this.bonds.get(id);
     if (!bond) return 0;
     return effectiveStakeWithResidualFloor(
       bond,
@@ -472,7 +483,7 @@ export class StakedProbationTree {
    * with halving depth decay (`initialBoostBps >> depth`: 50%, 25%, 12.5%).
    */
   computeBidirectionalElevation(originId: string, initialBoostBps: number): TreeElevationTarget[] {
-    const origin = originId.trim();
+    const origin = requireCleanId(originId, "originId");
     const targets: TreeElevationTarget[] = [];
     const visited = new Set<string>([origin]);
     const queue: Array<{ id: string; depth: number }> = [{ id: origin, depth: 0 }];
@@ -484,7 +495,10 @@ export class StakedProbationTree {
         continue;
       }
       const nextDepth = cur.depth + 1;
-      const boostBps = initialBoostBps <= 0 || nextDepth >= 31 ? 0 : initialBoostBps >> nextDepth;
+      const boostBps =
+        !Number.isFinite(initialBoostBps) || initialBoostBps <= 0
+          ? 0
+          : Math.floor(initialBoostBps / (2 ** nextDepth));
       if (boostBps <= 0) {
         continue;
       }
@@ -530,8 +544,8 @@ export class AdaptiveAuditEngine {
   readonly cleanBoostDecayBps: number;
   readonly demurrageBps: number;
   readonly graduationVerifiedJobs: number;
-  readonly probationTree: StakedProbationTree;
 
+  private readonly probationTree: StakedProbationTree;
   private readonly peers = new Map<string, PeerAuditState>();
   private readonly resolvedJobs = new Map<string, AuditVerdict>();
 
@@ -600,6 +614,9 @@ export class AdaptiveAuditEngine {
     }
     requireNonNegInt(day, "day");
     requireSafeInt(stakeRep, "stakeRep");
+    if (day < inviter.joinedDay) {
+      throw new RangeError(`kairos r4: day (${day}) cannot precede inviter.joinedDay (${inviter.joinedDay})`);
+    }
 
     // Audit C3: Strictly enforce unencumbered available reputation (closes rehypothecation)
     const available = inviter.reputation - inviter.stakedRepLocked;
@@ -612,8 +629,8 @@ export class AdaptiveAuditEngine {
       throw new Error(`kairos r4: duplicate peer "${id}"`);
     }
 
-    inviter.stakedRepLocked += stakeRep;
     this.probationTree.recordInvite(inviter.peerId, id, day, stakeRep);
+    inviter.stakedRepLocked += stakeRep;
 
     const st: PeerAuditState = {
       peerId: id,
@@ -643,6 +660,10 @@ export class AdaptiveAuditEngine {
 
   getBond(inviteeId: string): InviteBond | undefined {
     return this.probationTree.getBond(inviteeId);
+  }
+
+  effectiveBondStake(inviteeId: string, currentDay: number): number {
+    return this.probationTree.effectiveBondStake(inviteeId, currentDay);
   }
 
   getResolvedJobCount(): number {
@@ -689,11 +710,16 @@ export class AdaptiveAuditEngine {
       throw new Error(`kairos r4: unknown worker "${cleanWorkerId}"`);
     }
 
-    // Atomic pre-check before any state mutation: reject backdated day < bond.createdDay
+    // Atomic pre-check before any state mutation: reject backdated day < bond.createdDay or peer.joinedDay
     const existingBond = this.probationTree.getBond(cleanWorkerId);
     if (existingBond && currentDay < existingBond.createdDay) {
       throw new RangeError(
         `kairos r4: currentDay (${currentDay}) cannot precede bond.createdDay (${existingBond.createdDay})`,
+      );
+    }
+    if (currentDay < p.joinedDay) {
+      throw new RangeError(
+        `kairos r4: currentDay (${currentDay}) cannot precede peer.joinedDay (${p.joinedDay})`,
       );
     }
 
@@ -712,7 +738,7 @@ export class AdaptiveAuditEngine {
           gain = 0;
         }
       }
-      p.reputation += gain;
+      p.reputation = satAddSafeInt(p.reputation, gain);
 
       if (p.auditBoostBps > 0) {
         p.auditBoostBps = Math.max(0, p.auditBoostBps - this.cleanBoostDecayBps);
@@ -748,7 +774,7 @@ export class AdaptiveAuditEngine {
       repBurned = p.reputation;
       debtAdded = this.divergenceRepSlash - p.reputation;
       p.reputation = 0;
-      p.reputationDebt += debtAdded;
+      p.reputationDebt = satAddSafeInt(p.reputationDebt, debtAdded);
     }
     p.auditBoostBps = Math.min(BPS_DENOMINATOR, p.auditBoostBps + this.slashAuditBoostBps);
     this.refreshDerived(p);
@@ -764,7 +790,7 @@ export class AdaptiveAuditEngine {
           if (inv.reputation >= bondSlashed) {
             inv.reputation -= bondSlashed;
           } else {
-            inv.reputationDebt += bondSlashed - inv.reputation;
+            inv.reputationDebt = satAddSafeInt(inv.reputationDebt, bondSlashed - inv.reputation);
             inv.reputation = 0;
           }
         }
@@ -819,7 +845,7 @@ export class AdaptiveAuditEngine {
       repBurned = p.reputation;
       debtAdded = this.divergenceRepSlash - p.reputation;
       p.reputation = 0;
-      p.reputationDebt += debtAdded;
+      p.reputationDebt = satAddSafeInt(p.reputationDebt, debtAdded);
     }
     p.auditBoostBps = Math.min(BPS_DENOMINATOR, p.auditBoostBps + this.slashAuditBoostBps);
     this.refreshDerived(p);

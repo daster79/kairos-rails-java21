@@ -4,7 +4,7 @@
 // kairos_r4.cpp — Standalone Zero-Dependency Kairos Rails R4 Economic Security Conformance Engine
 // with FIPS 180-4 SHA-256 (C++20, ASan+UBSan clean, zero external libraries).
 //
-// Bit-for-bit identical canonical JSON output with Java 21, TypeScript, Go, and Rust.
+// Bit-for-bit identical canonical JSON output with Java 21, TypeScript, JavaScript (ESM), ISO C11, Go, and Rust.
 //
 // Compile & run:
 //   c++ -std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined kairos_r4.cpp -o kairos_r4_cpp && ./kairos_r4_cpp
@@ -196,6 +196,13 @@ std::string sha256_domain_hex(std::string_view domain, std::string_view payload)
     return hex_encode(h.finalize());
 }
 
+inline int64_t sat_add_i64(int64_t a, int64_t b) {
+    if (b > 0 && a > std::numeric_limits<int64_t>::max() - b) {
+        return std::numeric_limits<int64_t>::max();
+    }
+    return a + b;
+}
+
 int64_t mul_div_bps(int64_t x, int32_t bps) {
     if (x <= 0 || bps <= 0) return 0;
     if (bps >= kBpsDenominator) return x;
@@ -217,9 +224,11 @@ std::string trim_copy(std::string_view sv) {
 }
 
 std::string validate_clean_id(std::string_view val, const char* field) {
+    if (val.find('|') != std::string_view::npos || val.find('\0') != std::string_view::npos) {
+        throw std::invalid_argument(std::string("kairos r4: invalid ") + field);
+    }
     std::string id = trim_copy(val);
-    if (id.empty() || id.size() > kMaxJobIdLen ||
-        id.find('|') != std::string::npos || id.find('\0') != std::string::npos) {
+    if (id.empty() || id.size() > kMaxJobIdLen) {
         throw std::invalid_argument(std::string("kairos r4: invalid ") + field);
     }
     return id;
@@ -387,6 +396,9 @@ public:
         auto inv_it = peers.find(inv_id);
         if (inv_it == peers.end()) throw std::invalid_argument("kairos r4: unknown inviter");
         PeerAuditState& inviter = inv_it->second;
+        if (day < inviter.joined_day) {
+            throw std::invalid_argument("kairos r4: day cannot precede inviter.joined_day");
+        }
         const int64_t avail = inviter.reputation - inviter.staked_rep_locked;
         if (inviter.reputation_debt > 0 || avail < stake_rep) {
             throw std::runtime_error("kairos r4: inviter lacks unlocked clean reputation");
@@ -432,6 +444,9 @@ public:
         if (b_it != bonds.end() && current_day < b_it->second.created_day) {
             throw std::invalid_argument("kairos r4: current_day cannot precede bond.created_day");
         }
+        if (current_day < p_it->second.joined_day) {
+            throw std::invalid_argument("kairos r4: current_day cannot precede peer.joined_day");
+        }
 
         PeerAuditState& p = p_it->second;
         if (!diverged) {
@@ -448,7 +463,7 @@ public:
                     gain = 0;
                 }
             }
-            p.reputation += gain;
+            p.reputation = sat_add_i64(p.reputation, gain);
             if (p.audit_boost_bps > 0) {
                 p.audit_boost_bps = std::max<int32_t>(0, p.audit_boost_bps - clean_boost_decay_bps);
             }
@@ -470,7 +485,7 @@ public:
             rep_burned = p.reputation;
             debt_added = divergence_rep_slash - p.reputation;
             p.reputation = 0;
-            p.reputation_debt += debt_added;
+            p.reputation_debt = sat_add_i64(p.reputation_debt, debt_added);
         }
         p.audit_boost_bps = std::min<int32_t>(kBpsDenominator, p.audit_boost_bps + slash_audit_boost_bps);
         refresh_derived(p);
@@ -490,7 +505,7 @@ public:
                     if (inv.reputation >= eff) {
                         inv.reputation -= eff;
                     } else {
-                        inv.reputation_debt += (eff - inv.reputation);
+                        inv.reputation_debt = sat_add_i64(inv.reputation_debt, eff - inv.reputation);
                         inv.reputation = 0;
                     }
                 }
@@ -522,7 +537,7 @@ public:
             rep_burned = p.reputation;
             debt_added = divergence_rep_slash - p.reputation;
             p.reputation = 0;
-            p.reputation_debt += debt_added;
+            p.reputation_debt = sat_add_i64(p.reputation_debt, debt_added);
         }
         p.audit_boost_bps = std::min<int32_t>(kBpsDenominator, p.audit_boost_bps + slash_audit_boost_bps);
         refresh_derived(p);
@@ -718,6 +733,23 @@ int main() {
              !should_audit_golden && should_audit_trigger, "golden sha256 vectors");
     must_throw([&] { (void)fresh_eng.should_audit_job("job|inject", "peer-alpha-01", "ep"); }, "pipe job");
     must_throw([&] { (void)fresh_eng.should_audit_job("job-1", "peer-alpha-01", "ep|inject"); }, "pipe ep");
+    must_throw([&] { (void)fresh_eng.should_audit_job(std::string_view("\0job-1", 6), "peer-alpha-01", "ep"); }, "leading NUL");
+    must_throw([&] { (void)fresh_eng.should_audit_job(std::string_view("job-1\0", 6), "peer-alpha-01", "ep"); }, "trailing NUL");
+
+    // Round-6 H3 & M9 regressions: saturating arithmetic near INT64_MAX + chronological backdate guards
+    {
+        R4AuditEngine r6("kairos-r6", "kairos-r6-gen");
+        r6.register_founder("late-f", 50, kI64Max - 5);
+        must_throw([&] { r6.invite_peer("late-f", "early-c", 49, 10); }, "invite before inviter.joined_day");
+        must_throw([&] { (void)r6.resolve_audited_job("early-j", "late-f", false, 49); }, "founder job before joined_day");
+        (void)r6.resolve_audited_job("sat-clean", "late-f", false, 50);
+        must(r6.peers.at("late-f").reputation == kI64Max, "reputation saturates cleanly at INT64_MAX");
+        r6.divergence_rep_slash = kI64Max - 5;
+        r6.register_founder("debt-f", 0, 0);
+        (void)r6.resolve_audited_job("sat-s1", "debt-f", true, 1);
+        (void)r6.resolve_audited_job("sat-s2", "debt-f", true, 2);
+        must(r6.peers.at("debt-f").reputation_debt == kI64Max, "reputation_debt saturates cleanly at INT64_MAX");
+    }
 
     uint32_t audited = 0;
     for (int i = 0; i < 10'000; ++i) {

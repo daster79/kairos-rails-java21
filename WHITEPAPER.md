@@ -97,26 +97,27 @@ Thus $R_p$ cannot increase while $D_p > 0$. A probationary invitee starting with
 
 ### 2.2 Staked Probation Tree, Anti-Rehypothecation & Permanent 20% Sleeper-Cell Floor
 
-**Invariant 4 (No Rehypothecation).** An inviter $u$ may bond stake $B > 0$ for invitee $w$ on day $d_0 \ge 0$ if and only if $u \ne w$, $w$ does not exist, $D_u = 0$, and:
+**Invariant 4 (No Rehypothecation & Chronological Monotonicity).** An inviter $u$ may bond stake $B > 0$ for invitee $w$ on day $d_0 \ge 0$ if and only if $u \ne w$, $w$ does not exist, $d_0 \ge \text{joinedDay}(u)$, $D_u = 0$, and:
 
 $$
 R_u - L_u \ge B
 $$
 
-Upon admission, $L_u' = L_u + B$ and a unique bond $(u, w, B, d_0, \text{active}=\text{true}, \text{slashed}=\text{false})$ is recorded. Because $L_u$ accumulates the sum of all unslashed outgoing bond stakes, $u$ can never pledge the same reputation unit twice.
+Upon admission, the bond $(u, w, B, d_0, \text{active}=\text{true}, \text{slashed}=\text{false})$ is recorded atomically before committing $L_u' = L_u + B$. Because $L_u$ accumulates the sum of all unslashed outgoing bond stakes, $u$ can never pledge the same reputation unit twice.
 
 **Invariant 5 (Permanent Residual Sleeper-Cell Floor).** Given bond $(u, w, B, d_0, \text{active}, \text{slashed})$, evaluation day $d$, full-bond horizon $t_{\text{full}} = 90$, taper horizon $t_{\text{end}} = 365$, and residual floor $\phi = 2{,}000\text{ bps}$:
 
-1. **Backdate & Domain Guard**: Reject if $d_0 < 0$, $d < 0$, or $d < d_0$. In `resolveAuditedJob`, this check executes **before** mutating `resolvedJobs`, `slashCount`, `reputation`, or `bonds` (atomic pre-check).
+1. **Backdate & Domain Guard**: Reject if $d_0 < 0$, $d < 0$, or $d < d_0$. In `resolveAuditedJob`, both $d \ge d_0$ (for bonded invitees) and $d \ge \text{joinedDay}(p)$ (for all peers including founders) execute **before** mutating `resolvedJobs`, `slashCount`, `reputation`, or `bonds` (atomic pre-check).
 2. **Single-Slash Idempotence**: If $\text{slashed} = \text{true}$ or $B \le 0$, $B_{\text{eff}} = 0$.
 3. **Floor Computation**: $F = \operatorname{mulDivBps}(B, \text{clamp}(\phi, 0, 10{,}000))$.
-4. **Piecewise Taper**: Letting $\Delta = d - d_0$ and $f = \max(0, t_{\text{full}})$:
+4. **Piecewise Taper (Exact Evaluation Order)**: Letting $\Delta = d - d_0$ and $f = \max(0, t_{\text{full}})$, the reference implementations evaluate in strict top-to-bottom order ($\Delta \le f$ before taper-end boundary checks):
 
 $$
 B_{\text{eff}}(d) =
 \begin{cases}
-F & \text{if } \neg\text{active} \lor t_{\text{end}} \le 0 \lor t_{\text{end}} \le f \lor \Delta \ge t_{\text{end}} \\
-B & \text{if } \Delta \le f \\
+F & \text{if } \neg\text{active} \\
+B & \text{if } \text{active} \land \Delta \le f \\
+F & \text{if } \text{active} \land \Delta > f \land (t_{\text{end}} \le 0 \lor t_{\text{end}} \le f \lor \Delta \ge t_{\text{end}}) \\
 \max\!\left(F,\; F + \left\lfloor \dfrac{(B - F)\,(t_{\text{end}} - \Delta)}{t_{\text{end}} - f} \right\rfloor \right) & \text{otherwise}
 \end{cases}
 $$
@@ -155,7 +156,7 @@ clamped to $\beta_v' = \min(10{,}000, \beta_v + \Delta\beta(v))$.
 
 ### 2.4 Domain-Separated Deterministic SHA-256 Audit Sampling
 
-Given clean identifiers $(\text{room}, \text{genesisId}, \text{jobId}, \text{workerId})$ (trimmed, non-empty, length $\le 128$, containing neither `|` nor `\0`) and `epochEntropy` (containing neither `|` nor `\0`):
+Given clean identifiers $(\text{room}, \text{genesisId}, \text{jobId}, \text{workerId})$ (rejecting `|` and `\0` prior to ASCII whitespace trimming, non-empty, UTF-8 byte length $\le 128$, never stripping `\0` or C0 control characters `0x01..0x08` / `0x0E..0x1F`) and `epochEntropy` (containing neither `|` nor `\0`):
 
 $$
 m = \texttt{"kairos-audit-select-v2|"} \Vert \text{room} \Vert \texttt{"|"} \Vert \text{genesisId} \Vert \texttt{"|"} \Vert \text{jobId} \Vert \texttt{"|"} \Vert \text{workerId} \Vert \texttt{"|"} \Vert \text{epochEntropy}
@@ -203,14 +204,14 @@ When each account holds multiples of `200` cents at `50 bps` (`10,000 / gcd(50, 
 
 `HardenedNdjsonSidecar` bridges the Java 21 engine to polyglot callers over `stdin`/`stdout` NDJSON without external dependencies:
 
-1. **Bounded Line Framing (`MAX_LINE_BYTES = 65,536`)**: Reads byte-by-byte from a `BufferedInputStream`, buffering at most `65,536` payload bytes on heap. Exact `65,536`-byte lines terminated by `\n` or `\r\n` succeed; `65,537`-byte lines (with LF, CRLF, or EOF without newline) and `65,536` bytes + bare `\r` at EOF are rejected with `{"ok":false,"error":"request line exceeds 64 KiB IPC bound"}` while draining the remainder of the line through `\n` so subsequent requests recover cleanly.
+1. **Bounded Line Framing (`MAX_LINE_BYTES = 65,536`) & Peer Capacity (`MAX_PEERS = 65,536`)**: Reads byte-by-byte from a `BufferedInputStream`, buffering at most `65,536` payload bytes on heap, emitting strict `\n` (LF) NDJSON lines, and rejecting non-RFC-8259 whitespace lines (`\u000B`, `\u000C`, `\u3000`). Exact `65,536`-byte lines terminated by `\n` or `\r\n` succeed; `65,537`-byte lines (with LF, CRLF, or EOF without newline) and `65,536` bytes + bare `\r` at EOF are rejected with `{"ok":false,"error":"request line exceeds 64 KiB IPC bound"}` while draining the remainder of the line through `\n` so subsequent requests recover cleanly. In-memory peer registration is bounded at `MAX_PEERS = 65,536` to prevent heap OOM DoS under `-Xmx64m`.
 2. **Strict UTF-8 Decoding**: Uses `CharsetDecoder` with `CodingErrorAction.REPORT`, rejecting invalid bytes (`0xFF`), overlong sequences (`0xC0 0xAF`), and CESU-8 surrogate encodings (`0xED 0xA0 0x80`) instead of silently substituting `U+FFFD`.
 3. **Strict RFC 8259 Recursive-Descent JSON Parser**:
    - Rejects duplicate object keys at every nesting level (including Unicode-escaped aliases such as `"op"` vs `"\u006fp"` and keys whose previous value was `null`), closing JSON parsing differential attacks.
    - Enforces `MAX_JSON_DEPTH = 16` upon entering `readObject`, `readArray`, and `readValue`, rejecting empty containers (`{}` / `[]`) at depth 17.
    - Validates exact 4-ASCII-hex Unicode escapes (rejecting fullwidth/Arabic-Indic digits), decodes valid UTF-16 surrogate pairs, rejects all unpaired high/low surrogates (escaped and literal), and forbids unescaped control characters `< 0x20`.
-   - Enforces strict RFC 8259 numeric grammar (rejects leading zeros `01`, `+1`, `.5`, `1.`, `1e`, `123abc`, `NaN`, `Infinity`), bounds number tokens to `1,024` chars, and caps `BigInteger` demurrage inputs to `64` decimal digits.
-4. **Canonical Low-S NIST P-256 ECDSA (`jdk.crypto.ec`)**: Signs with `SHA256withECDSAinP1363Format` over `utf8(domain) || 0x00 || payload`, normalizing $s \leftarrow n - s$ whenever $s > \lfloor n/2 \rfloor$. Verification strictly enforces $0 < r < n$ and $0 < s \le \lfloor n/2 \rfloor$, rejecting malleable high-S twins $(r, n - s)$.
+   - Enforces strict RFC 8259 numeric grammar (rejects leading zeros `01`, `+1`, `.5`, `1.`, `1e`, `123abc`, `NaN`, `Infinity`), rejects explicit JSON `null` in optional numeric fields, bounds number tokens to `1,024` chars, and caps `BigInteger` demurrage inputs to `64` decimal digits.
+4. **Canonical Low-S NIST P-256 ECDSA (`jdk.crypto.ec`)**: Signs with `SHA256withECDSAinP1363Format` over `utf8(domain) || 0x00 || payload` (supporting empty `""` payloads), normalizing $s \leftarrow n - s$ whenever $s > \lfloor n/2 \rfloor$. Verification strictly enforces canonical 87-character unpadded base64url encoding of the 65-byte uncompressed SEC1 public key, $0 < r < n$, and $0 < s \le \lfloor n/2 \rfloor$, rejecting padded/non-canonical keys and malleable high-S twins $(r, n - s)$.
 5. **BFT Quorum Guard (`validate_bft`)**: Enforces $f \ge 1$ for $n \ge 4$, Byzantine safety $n > 3f$, quorum intersection $2q > n + f$, and liveness $q \le n - f$ within bounded integer domain $[0..1024]$.
 
 ---
@@ -252,6 +253,8 @@ To verify micro-level economic deterrence directly on live `AdaptiveAuditEngine`
 
 Why the cartel collapses in `4.49` average jobs: the first caught sleeper in any 10-leaf subtree immediately slashes its lieutenant's permanent 20% bond floor (`20` rep), adds `+1,250 bps` to the lieutenant (hop 1), and adds `+625 bps` to all 9 remaining sibling sleepers (hop 2). As 2–3 siblings catch audits, the remaining siblings' audit rate cascades toward `10,000 bps`, wiping all `120` earned rep on the first catch (triggering `10,000 bps` audit at `reputation == 0`), incurring `120` persistent `reputationDebt` and E1 exclusion on the next attempt, and clawing back unvested fake jobs before the 10-job escrow window clears.
 
+> **Rational First-Catch Optimal-Stopping Bound (`-€6.37M` vs `-€11.77M`):** In the persistent-attacker simulation above, each caught sleeper submits one additional job at `10,000 bps` audit rate and incurs a second `120`-rep debt slash before E1 exclusion (`-€11.77M` total). Even a **rational optimal-stopping adversary** that immediately abandons every sleeper upon its first catch (avoiding the second `4,500 × 120 × €10 = €5.40M` debt penalty) still suffers **`-€6.37M`** net EV (`4,500 × ((120 + 20) × €10 + €15) = €6.3675M` in wiped earned reputation, permanent 20% sponsor bond slash, and holding cost, offset by negligible vested fake jobs), confirming strictly negative EV under both persistent and optimal-stopping strategies.
+
 ---
 
 ## 5. Ultra-Slim Java 21 `jlink` Micro-Runtime Architecture
@@ -290,7 +293,7 @@ Every economic invariant in Section 2 is implemented from scratch with zero exte
 3. **Bounded FIFO Replay Window (`65,536` Jobs)**: Bounding memory to 65,536 resolved job IDs prevents unbounded heap growth, but jobs evicted after 65,536 newer settlements are no longer rejected by the in-memory set alone; long-lived deployments should pair this with epoch-scoped or database-backed uniqueness keys.
 4. **C11 Conformance Graph Bound**: `conformance/c11/kairos_r4.c` fixes `KAIROS_MAX_PEERS = 64` for zero-allocation simplicity in the conformance binary; production C embeddings scaling to thousands of peers should replace the fixed peer array with a dynamically sized hash table while keeping the exact FIFO, SHA-256, and 128-bit arithmetic routines.
 5. **Model vs. Reality in Macro ODE**: The 60-month trust ODE is an analytical illustration of recovery-vs-erosion dynamics parameterized to contrast R4 with an unprotected baseline; empirical network resilience is grounded in the live-engine discrete-event simulation (`-€11.77M` vs `+€3.14M`) and depends on real-world escrow vesting windows and rep-to-payout ratios.
-6. **Modular `jlink` vs. Native Binary Footprint**: `jlink` shrinks OpenJDK 21 from `330M` to `28M`, which is compact for JVM deployments with full JIT throughput and SunEC FIPS-grade crypto, though larger than static Go/Rust/C binaries. Binary container images bundling an OpenJDK `jlink` runtime remain subject to OpenJDK's upstream license (`GPL-2.0 with the Classpath Exception`), whereas all Kairos Rails R4 source code and vectors are strictly **MIT**.
+6. **Modular `jlink` vs. Native Binary Footprint**: `jlink` shrinks OpenJDK 21 from `330M` to `28M`, which is compact for JVM deployments with full JIT throughput and SunEC NIST P-256 (FIPS 186-5 curve), though larger than static Go/Rust/C binaries. Binary container images bundling an OpenJDK `jlink` runtime remain subject to OpenJDK's upstream license (`GPL-2.0 with the Classpath Exception`), whereas all Kairos Rails R4 source code and vectors are strictly **MIT**.
 
 ---
 

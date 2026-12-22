@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Comprehensive 26-case zero-dependency JDK 21 functional & adversarial test suite for
+ * Comprehensive 32-case zero-dependency JDK 21 functional & adversarial test suite for
  * {@link HardenedNdjsonSidecar}.
  *
  * <p>Exercises the strict RFC 8259 parser, 64 KiB bounded byte-level NDJSON line reader,
@@ -433,6 +433,143 @@ public final class HardenedNdjsonSidecarTest {
             assertThrows(() -> s.dispatch(
                 "{\"op\":\"register_founder\",\"peer_id\":\"founder-ovf\",\"day\":0,\"initial_rep\":9223372036854775808}"),
                 "int64 overflow rejected");
+        });
+
+        test("27_nul_c0_bypass_and_utf8_byte_length_rejected", () -> {
+            assertThrows(() -> sidecar.dispatch(
+                "{\"op\":\"audit_bucket\",\"job_id\":\"\\u0000job-1\",\"worker_id\":\"peer-alpha-01\",\"epoch_entropy\":\"ep\"}"),
+                "leading NUL job_id rejected");
+            assertThrows(() -> sidecar.dispatch(
+                "{\"op\":\"audit_bucket\",\"job_id\":\"job-1\\u0000\",\"worker_id\":\"peer-alpha-01\",\"epoch_entropy\":\"ep\"}"),
+                "trailing NUL job_id rejected");
+            assertThrows(() -> sidecar.dispatch(
+                "{\"op\":\"audit_bucket\",\"job_id\":\"\\u0000job-deterministic-001\\u0000\",\"worker_id\":\"peer-alpha-01\",\"epoch_entropy\":\"epoch-2026-block-26581\"}"),
+                "wrapped NUL job_id rejected");
+            assertThrows(() -> sidecar.dispatch(
+                "{\"op\":\"audit_bucket\",\"job_id\":\"job-1\",\"worker_id\":\"\\u0001peer-alpha-01\",\"epoch_entropy\":\"ep\"}"),
+                "leading C0 0x01 worker_id does not alias peer-alpha-01");
+
+            String emoji32 = "\uD83D\uDE00".repeat(32); // 128 UTF-8 bytes
+            String emoji33 = "\uD83D\uDE00".repeat(33); // 132 UTF-8 bytes
+            Map<String, Object> okUtf8 = parseJson(sidecar.dispatch(
+                "{\"op\":\"audit_bucket\",\"job_id\":\"" + emoji32 + "\",\"worker_id\":\"peer-alpha-01\",\"epoch_entropy\":\"ep\"}"));
+            assertEq(Boolean.TRUE, okUtf8.get("ok"), "128 UTF-8 byte emoji job_id accepted");
+            assertThrows(() -> sidecar.dispatch(
+                "{\"op\":\"audit_bucket\",\"job_id\":\"" + emoji33 + "\",\"worker_id\":\"peer-alpha-01\",\"epoch_entropy\":\"ep\"}"),
+                "132 UTF-8 byte emoji job_id rejected");
+        });
+
+        test("28_empty_payload_and_empty_epoch_entropy_supported_while_missing_or_null_rejected", () -> {
+            Map<String, Object> signed = parseJson(sidecar.dispatch(
+                "{\"op\":\"sign_low_s\",\"domain\":\"kairos.empty.test\",\"payload\":\"\"}"));
+            assertEq(Boolean.TRUE, signed.get("ok"), "sign_low_s empty payload ok");
+            Map<String, Object> verified = parseJson(sidecar.dispatch(
+                "{\"op\":\"verify_low_s\",\"domain\":\"kairos.empty.test\",\"payload\":\"\","
+                    + "\"public_key_b64u\":\"" + signed.get("public_key_b64u")
+                    + "\",\"signature_hex\":\"" + signed.get("signature_hex") + "\"}"));
+            assertEq(Boolean.TRUE, verified.get("valid"), "verify_low_s empty payload valid");
+
+            assertThrows(() -> sidecar.dispatch("{\"op\":\"sign_low_s\",\"domain\":\"d\"}"),
+                "missing payload rejected");
+            assertThrows(() -> sidecar.dispatch("{\"op\":\"sign_low_s\",\"domain\":\"d\",\"payload\":null}"),
+                "null payload rejected");
+            assertThrows(() -> sidecar.dispatch("{\"op\":\"sign_low_s\",\"domain\":\"d\",\"payload\":123}"),
+                "non-string payload rejected");
+
+            Map<String, Object> emptyEp = parseJson(sidecar.dispatch(
+                "{\"op\":\"audit_bucket\",\"job_id\":\"job-1\",\"worker_id\":\"peer-alpha-01\",\"epoch_entropy\":\"\"}"));
+            assertEq(Boolean.TRUE, emptyEp.get("ok"), "audit_bucket empty epoch_entropy ok");
+            assertThrows(() -> sidecar.dispatch(
+                "{\"op\":\"audit_bucket\",\"job_id\":\"job-1\",\"worker_id\":\"peer-alpha-01\"}"),
+                "missing epoch_entropy rejected");
+            assertThrows(() -> sidecar.dispatch(
+                "{\"op\":\"audit_bucket\",\"job_id\":\"job-1\",\"worker_id\":\"peer-alpha-01\",\"epoch_entropy\":null}"),
+                "null epoch_entropy rejected");
+        });
+
+        test("29_effective_bond_stake_validation_and_chronological_backdate_guards", () -> {
+            HardenedNdjsonSidecar s = new HardenedNdjsonSidecar();
+            assertThrows(() -> s.dispatch(
+                "{\"op\":\"effective_bond_stake\",\"invitee_id\":\"bad|id\",\"current_day\":10}"),
+                "pipe in effective_bond_stake rejected");
+            assertThrows(() -> s.dispatch(
+                "{\"op\":\"effective_bond_stake\",\"invitee_id\":\"\\u0000id\",\"current_day\":10}"),
+                "NUL in effective_bond_stake rejected");
+            assertThrows(() -> s.dispatch(
+                "{\"op\":\"effective_bond_stake\",\"invitee_id\":\"unknown-peer\",\"current_day\":-1}"),
+                "negative current_day in effective_bond_stake rejected for unknown peer");
+
+            parseJson(s.dispatch("{\"op\":\"register_founder\",\"peer_id\":\"f-late\",\"day\":50,\"initial_rep\":300}"));
+            assertThrows(() -> s.dispatch(
+                "{\"op\":\"invite_peer\",\"inviter_id\":\"f-late\",\"invitee_id\":\"c-early\",\"day\":49,\"stake_rep\":20}"),
+                "invite before inviter.joinedDay rejected");
+            assertThrows(() -> s.dispatch(
+                "{\"op\":\"resolve_job\",\"job_id\":\"j-early\",\"worker_id\":\"f-late\",\"diverged\":false,\"current_day\":49}"),
+                "founder job before joinedDay rejected");
+        });
+
+        test("30_non_rfc8259_blank_lines_rejected_and_strict_lf_output", () -> {
+            String stream = "\u000B\n\u000C\n\u3000\n{\"op\":\"health\"}\n";
+            ByteArrayOutputStream rawOut = new ByteArrayOutputStream();
+            sidecar.serve(new ByteArrayInputStream(stream.getBytes(StandardCharsets.UTF_8)), rawOut);
+            byte[] bytes = rawOut.toByteArray();
+            for (byte b : bytes) {
+                assertTrue(b != '\r', "strict NDJSON output must never emit CR");
+            }
+            String text = new String(bytes, StandardCharsets.UTF_8);
+            assertTrue(text.endsWith("\n"), "output ends with LF");
+            String[] lines = text.split("\n");
+            assertEq(4, lines.length, "3 non-RFC blank lines emit errors + 1 health reply");
+            assertEq(Boolean.FALSE, parseJson(lines[0]).get("ok"), "VT 0x0B line rejected");
+            assertEq(Boolean.FALSE, parseJson(lines[1]).get("ok"), "FF 0x0C line rejected");
+            assertEq(Boolean.FALSE, parseJson(lines[2]).get("ok"), "ideographic space U+3000 line rejected");
+            assertEq(Boolean.TRUE, parseJson(lines[3]).get("ok"), "subsequent health recovers");
+        });
+
+        test("31_explicit_null_in_optional_fields_and_strict_unpadded_b64u_pubkey", () -> {
+            assertThrows(() -> sidecar.dispatch(
+                "{\"op\":\"apply_demurrage\",\"liquid\":1000,\"escrowed\":0,\"demurrage_bps\":null}"),
+                "explicit null demurrage_bps rejected");
+            Map<String, Object> mNull = parseJson("{\"rtol\":null}");
+            assertThrows(() -> HardenedNdjsonSidecar.optFiniteNonNegDouble(mNull, "rtol", 0.0),
+                "explicit null in optFiniteNonNegDouble rejected");
+
+            Map<String, Object> signed = parseJson(sidecar.dispatch(
+                "{\"op\":\"sign_low_s\",\"domain\":\"kairos.b64u\",\"payload\":\"test\"}"));
+            String pub = String.valueOf(signed.get("public_key_b64u"));
+            String sigHex = String.valueOf(signed.get("signature_hex"));
+
+            Map<String, Object> padded = parseJson(sidecar.dispatch(
+                "{\"op\":\"verify_low_s\",\"domain\":\"kairos.b64u\",\"payload\":\"test\","
+                    + "\"public_key_b64u\":\"" + pub + "=\",\"signature_hex\":\"" + sigHex + "\"}"));
+            assertEq(Boolean.FALSE, padded.get("valid"), "padded base64url public key rejected");
+
+            // Flip unused trailing bit in 87th base64url char (non-canonical encoding of same 65 bytes)
+            String b64Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+            char last = pub.charAt(86);
+            int idx = b64Alphabet.indexOf(last);
+            char nonCanonicalLast = b64Alphabet.charAt(idx ^ 1);
+            String nonCanonicalPub = pub.substring(0, 86) + nonCanonicalLast;
+            Map<String, Object> nonCanon = parseJson(sidecar.dispatch(
+                "{\"op\":\"verify_low_s\",\"domain\":\"kairos.b64u\",\"payload\":\"test\","
+                    + "\"public_key_b64u\":\"" + nonCanonicalPub + "\",\"signature_hex\":\"" + sigHex + "\"}"));
+            assertEq(Boolean.FALSE, nonCanon.get("valid"), "non-canonical trailing-bit base64url public key rejected");
+        });
+
+        test("32_max_peers_cap_enforced_preventing_oom", () -> {
+            KairosR4Engine.AdaptiveAuditEngine capped = new KairosR4Engine.AdaptiveAuditEngine("kairos-cap", "kairos-cap-gen");
+            capped.registerFounder("f-0", 0L, 1_000_000L);
+            for (int i = 1; i < HardenedNdjsonSidecar.MAX_PEERS; i++) {
+                capped.registerFounder("f-" + i, 0L, 100L);
+            }
+            assertEq(HardenedNdjsonSidecar.MAX_PEERS, capped.peerCount(), "engine filled to exact MAX_PEERS");
+            HardenedNdjsonSidecar s = new HardenedNdjsonSidecar(capped);
+            assertThrows(() -> s.dispatch(
+                "{\"op\":\"register_founder\",\"peer_id\":\"f-overflow\",\"day\":0,\"initial_rep\":100}"),
+                "register_founder rejected at MAX_PEERS");
+            assertThrows(() -> s.dispatch(
+                "{\"op\":\"invite_peer\",\"inviter_id\":\"f-0\",\"invitee_id\":\"i-overflow\",\"day\":1,\"stake_rep\":10}"),
+                "invite_peer rejected at MAX_PEERS");
         });
 
         System.out.println("KAIROS_HARDENED_SIDECAR_TESTS=PASS passed=" + passed);
