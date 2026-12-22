@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Kairos Rails Contributors
+#
+# Reproducible Ultra-Slim Distroless Java 21 Micro-Runtime for Kairos Rails R4
+# Uses ONLY OpenJDK 21 modules: java.base + jdk.crypto.ec (SunEC NIST P-256).
+# Final stage is FROM scratch (zero shell, zero BusyBox, non-root UID 1000).
+#
+# Build:
+#   docker build -f java21/Dockerfile.jlink -t kairos-rails-r4-java21:4.0.0 .
+#
+# Smoke test:
+#   printf '{"op":"health"}\n' | docker run --rm -i kairos-rails-r4-java21:4.0.0
+
+# ----------------------------------------------------------------------------
+# Stage 1: Compile Kairos Rails R4 + Build Minimal jlink Runtime
+# ----------------------------------------------------------------------------
+FROM eclipse-temurin:21-jdk-alpine AS builder
+WORKDIR /src
+
+COPY java21/src/main/java ./src/main/java
+
+RUN mkdir -p /out/classes /out/lib /out/usr/lib && \
+    javac --release 21 -Xlint:all -Werror -d /out/classes \
+      ./src/main/java/org/kairos/rails/KairosR4Engine.java \
+      ./src/main/java/org/kairos/rails/HardenedNdjsonSidecar.java \
+      ./src/main/java/org/kairos/rails/KairosR4TestSuite.java \
+      ./src/main/java/org/kairos/rails/HardenedNdjsonSidecarTest.java && \
+    # Run self-tests inside the builder stage before emitting the runtime image
+    java -cp /out/classes org.kairos.rails.KairosR4TestSuite >/dev/null && \
+    java -cp /out/classes org.kairos.rails.HardenedNdjsonSidecarTest && \
+    # Strip test classes from the final runtime artifact
+    rm -f /out/classes/org/kairos/rails/KairosR4TestSuite*.class \
+          /out/classes/org/kairos/rails/HardenedNdjsonSidecarTest*.class && \
+    # Build minimal modular JRE (java.base + jdk.crypto.ec only)
+    jlink \
+      --add-modules java.base,jdk.crypto.ec \
+      --strip-debug \
+      --no-man-pages \
+      --no-header-files \
+      --compress=zip-9 \
+      --output /out/jre-mini && \
+    # Collect exact musl / zlib / gcc shared libraries required by jlink runtime
+    for lib in /lib/ld-musl-*.so.1 /lib/libz.so.1* /usr/lib/libz.so.1* \
+               /usr/lib/libgcc_s.so.1* /usr/lib/libstdc++.so.6*; do \
+      [ -e "$lib" ] || continue; \
+      case "$lib" in \
+        /lib/*) cp -a "$lib" /out/lib/ ;; \
+        /usr/lib/*) cp -a "$lib" /out/usr/lib/ ;; \
+      esac; \
+    done
+
+# ----------------------------------------------------------------------------
+# Stage 2: Minimal Distroless Rootfs Layout + Verified CA Certificates
+# ----------------------------------------------------------------------------
+FROM alpine:3.21 AS rootfs
+RUN apk add --no-cache ca-certificates && \
+    mkdir -p /pruned/etc/ssl/certs /pruned/tmp /pruned/var/lib/kairos && \
+    cp -a /etc/ssl/certs/ca-certificates.crt /pruned/etc/ssl/certs/ca-certificates.crt && \
+    test -s /pruned/etc/ssl/certs/ca-certificates.crt && \
+    chmod 1777 /pruned/tmp && \
+    chown 1000:1000 /pruned/var/lib/kairos && \
+    chmod 0700 /pruned/var/lib/kairos && \
+    printf '127.0.0.1\tlocalhost\n::1\tlocalhost\n' > /pruned/etc/hosts && \
+    printf 'root:x:0:0:root:/root:/sbin/nologin\nkairos:x:1000:1000:Kairos:/var/lib/kairos:/sbin/nologin\n' > /pruned/etc/passwd && \
+    printf 'root:x:0:\nkairos:x:1000:\n' > /pruned/etc/group
+
+# ----------------------------------------------------------------------------
+# Stage 3: Distroless Final Image (Zero Shell, Non-Root UID 1000)
+# ----------------------------------------------------------------------------
+FROM scratch AS runtime
+COPY --from=rootfs /pruned/ /
+COPY --from=builder /out/lib/ /lib/
+COPY --from=builder /out/usr/lib/ /usr/lib/
+COPY --from=builder /out/jre-mini /opt/jre-mini
+COPY --from=builder /out/classes /opt/kairos-r4/classes
+
+ENV PATH="/opt/jre-mini/bin" \
+    JAVA_HOME="/opt/jre-mini" \
+    SSL_CERT_FILE="/etc/ssl/certs/ca-certificates.crt"
+
+USER 1000:1000
+ENTRYPOINT ["/opt/jre-mini/bin/java", "-XX:+UseSerialGC", "-Xms16m", "-Xmx64m", "-cp", "/opt/kairos-r4/classes", "org.kairos.rails.HardenedNdjsonSidecar"]

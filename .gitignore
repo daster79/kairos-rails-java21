@@ -1,0 +1,30 @@
+# Build artifacts
+out/
+build/
+dist/
+target/
+*.class
+*.jar
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+jre-mini/
+
+# Editor & OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Node / TypeScript caches
+node_modules/
+npm-debug.log*
+.npm/
+
+# Temporary test outputs
+*.tmp
+*.log

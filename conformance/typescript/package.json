@@ -1,0 +1,25 @@
+{
+  "name": "@kairos-rails/r4-conformance",
+  "version": "4.0.0",
+  "description": "Kairos Rails R4 Economic Security Reference & Cross-Language Conformance Suite (TypeScript / Node 22+, zero runtime dependencies)",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./kairos-r4.ts"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "test": "node --test ./kairos-r4.test.mjs",
+    "conformance": "node ./emit_conformance.mjs"
+  },
+  "keywords": [
+    "kairos-rails",
+    "economic-security",
+    "sybil-resistance",
+    "adaptive-audit",
+    "demurrage",
+    "conformance"
+  ]
+}

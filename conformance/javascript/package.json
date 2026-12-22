@@ -1,0 +1,40 @@
+{
+  "name": "kairos-rails-r4",
+  "version": "4.0.0",
+  "description": "Kairos Rails R4 Economic Security Engine — persistent reputationDebt, permanent 20% sleeper-cell bond floor, 3-hop bidirectional audit elevation, deterministic SHA-256 sampling, and flat Sybil-invariant demurrage. Zero runtime dependencies.",
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.mjs",
+      "default": "./index.mjs"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test ./kairos-r4.test.mjs",
+    "conformance": "node ./emit_conformance.mjs"
+  },
+  "keywords": [
+    "kairos-rails",
+    "economic-security",
+    "sybil-resistance",
+    "adaptive-audit",
+    "reputation-debt",
+    "demurrage",
+    "probation-tree",
+    "zero-dependencies"
+  ]
+}
