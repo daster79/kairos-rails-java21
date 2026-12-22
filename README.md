@@ -1,4 +1,4 @@
-# Kairos Rails R4 — Java 21 Economic Security Engine & 8-Language Conformance Suite
+# Kairos Java 21 Security Engine (`kairos-rails-java21`) — Zero-Dependency Java 21 Library, Hardened Sidecar & 8-Language Conformance Suite
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Java 21 LTS](https://img.shields.io/badge/Java-21%20LTS%20%2B%20jlink-orange.svg)](./java21/Dockerfile.jlink)
@@ -8,6 +8,7 @@
 [![Zero Dependencies](https://img.shields.io/badge/Runtime%20Dependencies-0-informational.svg)](./conformance/javascript/package.json)
 
 > **Package & Release Links:**
+> - **Java 21 Library JAR (`kairos-rails-java21-4.0.0.jar`, `0` deps, Maven/Gradle/JitPack):** https://github.com/daster79/kairos-rails-java21/releases/tag/v4.0.0 (`io.github.daster79:kairos-rails-java21:4.0.0` / JitPack `com.github.daster79:kairos-rails-java21:v4.0.0`)
 > - **npm (Node.js / TypeScript ESM + `.d.ts`):** https://www.npmjs.com/package/kairos-rails-r4 (`npm install kairos-rails-r4`)
 > - **GitHub Releases & SHA-256 Checksums (`SHA256SUMS.txt`):** https://github.com/daster79/kairos-rails-java21/releases/tag/v4.0.0
 
@@ -165,7 +166,37 @@ make verify
 
 Runs compiler `-Werror` / `-D warnings` / ASan+UBSan / Go `-race` / Python `unittest` checks across all 8 languages, verifies a `0`-byte `diff -u` on the 938-byte canonical conformance JSON, validates `34/34` vector fields against `conformance/vectors/kairos_r4_vectors.json`, runs `npm pack --dry-run`, and builds + smoke-tests a live `jlink` (`java.base,jdk.crypto.ec`) micro-runtime. Also runs automatically on Linux (`ubuntu-latest`) via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml). Additional Makefile shortcuts: `make java`, `make python`, `make test`, `make clean`.
 
-### 1. Java 21 LTS (Reference Implementation & Hardened Sidecar)
+### 1. Standalone Java 21 Security Engine Library (JAR, Maven & Hardened Sidecar)
+
+Build the zero-dependency production JAR, sources JAR, and Javadoc JAR (also attached with `SHA256SUMS.txt` on the [`v4.0.0` GitHub Release](https://github.com/daster79/kairos-rails-java21/releases/tag/v4.0.0)):
+
+```bash
+# Build dist/kairos-rails-java21-4.0.0.jar (+ -sources.jar, -javadoc.jar) & run live JAR smoke tests
+make jar
+
+# Or run the standalone hardened NDJSON + P-256 Low-S sidecar directly from the JAR:
+printf '{"op":"health"}\n{"op":"audit_bucket","job_id":"job-deterministic-001","worker_id":"peer-alpha-01","epoch_entropy":"epoch-2026-block-26581"}\n' \
+  | java -XX:+UseSerialGC -Xms16m -Xmx64m -jar dist/kairos-rails-java21-4.0.0.jar
+```
+
+Drop-in Maven coordinate (zero external dependencies; standard `java.base` + `jdk.crypto.ec` only, via GitHub Packages `io.github.daster79:kairos-rails-java21:4.0.0` or JitPack `com.github.daster79:kairos-rails-java21:v4.0.0`):
+
+```java
+import org.kairos.rails.HardenedNdjsonSidecar.P256LowS;
+import org.kairos.rails.KairosR4Engine.AdaptiveAuditEngine;
+import org.kairos.rails.KairosR4Engine.AuditResolution;
+
+AdaptiveAuditEngine eng = AdaptiveAuditEngine.createDefaultMesh();
+eng.invitePeer("peer-gamma-03", "sleeper-cell-05", 20L, 15L);
+AuditResolution res = eng.resolveAuditedJob("job-cheat-1", "sleeper-cell-05", true, 420L);
+// debtAdded=100, bondSlashed=3, newAuditRateBps=10000, e1EligibleAfter=false
+
+P256LowS.Identity id = P256LowS.generateIdentity();
+String sig = P256LowS.signLowS("kairos-tx-v1", payloadBytes, id.privateKey());
+boolean ok = P256LowS.verifyLowS("kairos-tx-v1", payloadBytes, id.publicKeyBase64Url(), sig);
+```
+
+Compile and run the full Java 21 test, ODE, simulation, and sidecar suites from source:
 
 ```bash
 javac --release 21 -Xlint:all -Werror -d out \
@@ -176,10 +207,6 @@ java -cp out org.kairos.rails.KairosR4TestSuite --bench
 
 # Run all 32 hardened NDJSON sidecar tests
 java -cp out org.kairos.rails.HardenedNdjsonSidecarTest
-
-# Query the sidecar over stdio NDJSON
-printf '{"op":"health"}\n{"op":"audit_bucket","job_id":"job-deterministic-001","worker_id":"peer-alpha-01","epoch_entropy":"epoch-2026-block-26581"}\n' \
-  | java -XX:+UseSerialGC -Xms16m -Xmx64m -cp out org.kairos.rails.HardenedNdjsonSidecar
 ```
 
 Build the minimal distroless `jlink` container image:

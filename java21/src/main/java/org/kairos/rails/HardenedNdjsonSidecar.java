@@ -509,7 +509,7 @@ public final class HardenedNdjsonSidecar {
     // Pure JDK 21 SunEC NIST P-256 Canonical Low-S ECDSA (jdk.crypto.ec)
     // ------------------------------------------------------------------------
 
-    /** Canonical IEEE P1363 NIST P-256 low-S signing & verification using JDK 21 {@code jdk.crypto.ec}. */
+    /** Canonical IEEE P1363 NIST P-256 low-S signing and verification using JDK 21 {@code jdk.crypto.ec}. */
     public static final class P256LowS {
         private static final BigInteger P256_ORDER = new BigInteger(
             "FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16);

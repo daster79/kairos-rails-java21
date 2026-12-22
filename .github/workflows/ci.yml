@@ -64,6 +64,12 @@ jobs:
       - name: Run full 8-language conformance & jlink verification
         run: bash scripts/verify_all.sh
 
+      - name: Build & smoke-test standalone Java 21 library JAR (library + runnable sidecar)
+        run: |
+          JAR_STAGE="$(mktemp -d)"
+          bash scripts/build-jar.sh "$JAR_STAGE"
+          rm -rf "$JAR_STAGE"
+
       - name: Verify standalone npm tarball + TypeScript declarations (tsc --strict)
         run: |
           STAGE="$(mktemp -d)"

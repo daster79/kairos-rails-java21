@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Kairos Rails Contributors -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.github.daster79</groupId>
+  <artifactId>kairos-rails-java21</artifactId>
+  <version>4.0.0</version>
+  <packaging>jar</packaging>
+
+  <name>Kairos Java 21 Security Engine (Kairos Rails R4)</name>
+  <description>Zero-dependency MIT Java 21 economic security engine, strict RFC 8259 JSON parser, bounded 64 KiB UTF-8 NDJSON sidecar, SunEC NIST P-256 Low-S ECDSA, and BFT quorum validator.</description>
+  <url>https://github.com/daster79/kairos-rails-java21</url>
+
+  <licenses>
+    <license>
+      <name>MIT License</name>
+      <url>https://opensource.org/licenses/MIT</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <id>daster79</id>
+      <name>Kairos Rails Contributors</name>
+      <url>https://github.com/daster79</url>
+    </developer>
+  </developers>
+
+  <scm>
+    <url>https://github.com/daster79/kairos-rails-java21</url>
+    <connection>scm:git:https://github.com/daster79/kairos-rails-java21.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/daster79/kairos-rails-java21.git</developerConnection>
+    <tag>v4.0.0</tag>
+  </scm>
+
+  <distributionManagement>
+    <repository>
+      <id>github</id>
+      <name>GitHub Packages</name>
+      <url>https://maven.pkg.github.com/daster79/kairos-rails-java21</url>
+    </repository>
+  </distributionManagement>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>21</maven.compiler.release>
+  </properties>
+
+  <!-- Strictly zero external runtime dependencies (standard JDK 21 java.base + jdk.crypto.ec only). -->
+  <dependencies/>
+
+  <build>
+    <sourceDirectory>${project.basedir}/java21/src/main/java</sourceDirectory>
+    <resources>
+      <resource>
+        <directory>${project.basedir}</directory>
+        <targetPath>META-INF</targetPath>
+        <includes>
+          <include>LICENSE</include>
+          <include>NOTICE</include>
+        </includes>
+      </resource>
+    </resources>
+
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <release>21</release>
+          <compilerArgs>
+            <arg>-Xlint:all</arg>
+            <arg>-Werror</arg>
+          </compilerArgs>
+          <excludes>
+            <exclude>**/KairosR4TestSuite.java</exclude>
+            <exclude>**/HardenedNdjsonSidecarTest.java</exclude>
+          </excludes>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+        <configuration>
+          <archive>
+            <manifest>
+              <mainClass>org.kairos.rails.HardenedNdjsonSidecar</mainClass>
+              <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
+            </manifest>
+            <manifestEntries>
+              <Automatic-Module-Name>org.kairos.rails</Automatic-Module-Name>
+              <SPDX-License-Identifier>MIT</SPDX-License-Identifier>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-source-plugin</artifactId>
+        <version>3.3.1</version>
+        <configuration>
+          <excludes>
+            <exclude>**/KairosR4TestSuite.java</exclude>
+            <exclude>**/HardenedNdjsonSidecarTest.java</exclude>
+          </excludes>
+        </configuration>
+        <executions>
+          <execution>
+            <id>attach-sources</id>
+            <goals>
+              <goal>jar-no-fork</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>3.11.2</version>
+        <configuration>
+          <release>21</release>
+          <sourceFileExcludes>
+            <exclude>**/KairosR4TestSuite.java</exclude>
+            <exclude>**/HardenedNdjsonSidecarTest.java</exclude>
+          </sourceFileExcludes>
+          <doclint>none</doclint>
+        </configuration>
+        <executions>
+          <execution>
+            <id>attach-javadocs</id>
+            <goals>
+              <goal>jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

@@ -154,7 +154,7 @@ public final class KairosR4Engine {
         }
     }
 
-    /** Immutable snapshot of a peer's economic & audit security state. */
+    /** Immutable snapshot of a peer's economic and audit security state. */
     public record PeerAuditSnapshot(
         String peerId,
         String invitedBy,

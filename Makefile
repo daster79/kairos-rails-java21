@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Kairos Rails Contributors
 
-.PHONY: verify test java python clean
+.PHONY: verify test java jar python clean
 
 BUILD_DIR := build
 JAVA_CLASSES := $(BUILD_DIR)/java-classes
@@ -10,6 +10,9 @@ verify:
 	bash scripts/verify_all.sh
 
 test: verify
+
+jar:
+	bash scripts/build-jar.sh
 
 java:
 	@set -eu; \
@@ -34,5 +37,5 @@ python:
 	PYTHONDONTWRITEBYTECODE=1 python3 conformance/python/emit_conformance.py
 
 clean:
-	rm -rf "$(BUILD_DIR)" out jre-mini conformance/python/__pycache__
+	rm -rf "$(BUILD_DIR)" out dist target jre-mini conformance/python/__pycache__
 	find conformance/python -maxdepth 2 -name '*.py[cod]' -delete 2>/dev/null || true

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Kairos Rails Contributors
+
+name: Publish Java 21 Maven Library (GitHub Packages)
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-maven:
+    name: Build, Verify & Deploy io.github.daster79:kairos-rails-java21
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up OpenJDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          server-id: github
+          server-username: ${{ github.actor }}
+          server-password: GITHUB_TOKEN
+
+      - name: Build and smoke-test standalone Java 21 JARs
+        run: bash scripts/build-jar.sh
+
+      - name: Deploy Maven artifacts (JAR, sources, javadoc, POM) to GitHub Packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: mvn --batch-mode -DskipTests deploy
