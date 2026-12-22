@@ -14,7 +14,7 @@ Kairos Rails R4 provides deterministic in-memory economic security primitives an
 2. **Anti-Rehypothecation & Single-Slash Lock (`Round-3 C3`)**: Any path allowing an inviter to stake more than `reputation - stakedRepLocked`, slash an `InviteBond` more than once, or unlock/corrupt a sibling peer's locked reputation.
 3. **Permanent 20% Residual Sleeper-Cell Floor (`Round-4 H6`)**: Any path reducing an active unslashed bond below its residual floor (`2,000 bps` default) past Day 365, backdating `currentDay < bond.createdDay` or `bond.createdDay < 0`, or triggering signed/unsigned integer overflow or wraparound.
 4. **3-Hop Bidirectional Audit Elevation**: Any graph traversal flaw that drops ancestors or descendants within 3 hops, fails to halt at hop 4, or loops infinitely.
-5. **Deterministic SHA-256 Sampling (`|` Delimiter Injection)**: Any input crafting that causes field-boundary ambiguity in `kairos-audit-select-v2|<room>|<genesisId>|<jobId>|<workerId>|<epochEntropy>` or cross-language bucket divergence across Java 21, TypeScript, JavaScript (ESM), ISO C11, C++20, Go, and Rust.
+5. **Deterministic SHA-256 Sampling (`|` Delimiter Injection)**: Any input crafting that causes field-boundary ambiguity in `kairos-audit-select-v2|<room>|<genesisId>|<jobId>|<workerId>|<epochEntropy>` or cross-language bucket divergence across Java 21, TypeScript, JavaScript (ESM), ISO C11, C++20, Go, Rust, and Python 3.
 6. **Flat Sybil-Invariant Demurrage (`Audit H5`)**: Any splitting across $N$ accounts or liquid-to-escrow movement that yields systematic fee evasion beyond single-cent integer truncation, or any 64-bit integer overflow.
 7. **Hardened NDJSON Sidecar (`StrictJsonParser` & 64 KiB Reader)**: Any heap-exhaustion bypass above `65,536` bytes per line, invalid/overlong/CESU-8 UTF-8 acceptance, duplicate-key differential, nesting depth bypass past 16 (including empty `{}`/`[]`), unpaired UTF-16 surrogate smuggling, unescaped control characters, or high-S ECDSA signature malleability.
 
@@ -32,4 +32,4 @@ Please **do not** open a public GitHub issue for suspected security vulnerabilit
 
 1. Prepare a minimal reproduction (failing test vector, input JSON line, or cross-language divergence diff) together with expected vs. actual behavior.
 2. Report privately via the repository's private security advisory channel or designated maintainer security contact.
-3. Maintainers aim to acknowledge reports within **72 hours**, confirm severity and affected invariants within **7 days**, and publish a coordinated patch with regression tests in all 7 conformance languages.
+3. Maintainers aim to acknowledge reports within **72 hours**, confirm severity and affected invariants within **7 days**, and publish a coordinated patch with regression tests in all 8 conformance languages.

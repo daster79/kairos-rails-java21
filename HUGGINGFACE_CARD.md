@@ -16,7 +16,7 @@ size_categories:
 
 # Kairos Rails R4 — Conformance Vectors & Economic Security Benchmarks
 
-**Kairos Rails R4** is a zero-dependency, **MIT-licensed** economic security specification, **Java 21 LTS** reference implementation (packaged with standard OpenJDK 21 `jlink`: `java.base` + `jdk.crypto.ec`), hardened strict RFC 8259 bounded-64 KiB NDJSON micro-sidecar, and **7-language byte-for-bit conformance suite** (**Java 21, TypeScript, JavaScript/ESM, ISO C11, C++20, Go, and Rust**).
+**Kairos Rails R4** is a zero-dependency, **MIT-licensed** economic security specification, **Java 21 LTS** reference implementation (packaged with standard OpenJDK 21 `jlink`: `java.base` + `jdk.crypto.ec`), hardened strict RFC 8259 bounded-64 KiB NDJSON micro-sidecar, and **8-language byte-for-bit conformance suite** (**Java 21, TypeScript, JavaScript/ESM, ISO C11, C++20, Go, Rust, and Python 3**).
 
 ## Dataset & Artifact Summary
 
@@ -35,17 +35,17 @@ This repository bundles deterministic test vectors, cross-language conformance o
 | `conformance/vectors/kairos_r4_vectors.json` | Canonical `kairos-rails-r4-conformance-v1` constants, SHA-256 sampling vectors (`8147`, `9400`, `356`), domain-hash lineage vector (`cea95e4972e6084a`), and 34-field expected canonical conformance JSON |
 | `java21/src/main/java/org/kairos/rails/` | Java 21 LTS reference engine (`KairosR4Engine.java`), hardened RFC 8259 + SunEC NIST P-256 low-S NDJSON sidecar (`HardenedNdjsonSidecar.java`), 32-test sidecar suite, and ODE + 4,500-node Day-420 sleeper-cell simulation & microbenchmark suite |
 | `java21/Dockerfile.jlink` | Reproducible 3-stage distroless `FROM scratch` container packaging `java.base,jdk.crypto.ec` (`28M` uncompressed locally vs `330M` full JDK) |
-| `conformance/{typescript,javascript,c11,cpp,go,rust}/` | Six zero-dependency polyglot conformance implementations verified bit-for-bit identical to Java 21 (including publish-ready MIT npm package `kairos-rails-r4` at `8.5 kB` packed) |
+| `conformance/{typescript,javascript,c11,cpp,go,rust,python}/` | Seven zero-dependency polyglot conformance implementations verified bit-for-bit identical to Java 21 (including publish-ready MIT npm package `kairos-rails-r4` at `8.5 kB` packed and stdlib-only Python 3 port) |
 | `WHITEPAPER.md` & `TESTS_AND_FINDINGS.md` | Formal specification, proofs, complete test catalog, and adversarial security review findings |
-| `scripts/verify_all.sh` | Single-command 7-language compiler, sanitizer, race-detector, parity, and live `jlink` verification script |
+| `scripts/verify_all.sh`, `Makefile` & `.github/workflows/ci.yml` | Cross-platform (macOS + Linux `ubuntu-latest`) 8-language compiler, sanitizer, race-detector, `unittest`, parity, and live `jlink` verification automation |
 
 ## Canonical Checksums & Measured Benchmarks
 
-Measured on `Darwin 27.3.0 arm64` (OpenJDK `21.0.12.1`, Node `v22.23.4`, Apple clang `21.0.0`, Go `1.27.4`, Rust `1.98.0`):
+Measured on `Darwin 27.3.0 arm64` (OpenJDK `21.0.12.1`, Node `v22.23.4`, Apple clang `21.0.0`, Go `1.27.4`, Rust `1.98.0`, Python `3.15.3`); verified on Linux `ubuntu-latest` CI (OpenJDK 21 Temurin, Node 22, Go 1.24, Python 3.12, Rust stable, GCC/G++):
 
 | Benchmark / Verification Metric | Measured Result |
 | --- | --- |
-| **7-Language Canonical JSON Parity (`diff -u`)** | `0 bytes` across Java 21, TS, JS/ESM, ISO C11, C++20, Go, Rust (`34/34` vector fields) |
+| **8-Language Canonical JSON Parity (`diff -u`)** | `0 bytes` across Java 21, TS, JS/ESM, ISO C11, C++20, Go, Rust, Python 3 (`34/34` vector fields) |
 | **Canonical 938-Byte Output SHA-256** | `c25f4b7b7f490908019b3915543bd02e2957ae702bb03cc6ec3a0217971f3854` |
 | **Java 21 Hardened NDJSON Sidecar Suite** | `32 / 32` PASS (`164.3 ms`) |
 | **Minimal `jlink` Runtime (`java.base,jdk.crypto.ec`)** | **`28M`** (`28,704 KiB`) vs **`330M`** full OpenJDK 21 (**91.5% reduction**) |
@@ -70,7 +70,7 @@ bash scripts/verify_all.sh
 
 ```bibtex
 @software{kairos_rails_r4_2026,
-  title   = {Kairos Rails R4: Economic Security Primitives, 7-Language Conformance, and Ultra-Slim Java 21 Micro-Runtime},
+  title   = {Kairos Rails R4: Economic Security Primitives, 8-Language Conformance, and Ultra-Slim Java 21 Micro-Runtime},
   author  = {{Kairos Rails Contributors}},
   year    = {2026},
   version = {4.0.0},

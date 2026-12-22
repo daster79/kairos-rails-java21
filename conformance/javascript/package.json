@@ -6,12 +6,12 @@
   "author": "Kairos Rails Contributors",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kairos-rails/kairos-rails-java21.git",
+    "url": "https://github.com/daster79/kairos-rails-java21.git",
     "directory": "conformance/javascript"
   },
-  "homepage": "https://github.com/kairos-rails/kairos-rails-java21#readme",
+  "homepage": "https://github.com/daster79/kairos-rails-java21#readme",
   "bugs": {
-    "url": "https://github.com/kairos-rails/kairos-rails-java21/issues"
+    "url": "https://github.com/daster79/kairos-rails-java21/issues"
   },
   "private": false,
   "type": "module",

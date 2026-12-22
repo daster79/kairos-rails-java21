@@ -78,11 +78,11 @@ cat <<'EOF'
  Maintainer One-Line Publish Commands (Run Manually After Authenticating)
 ================================================================================
 
-0) Re-run full 7-language conformance + Java 21 sidecar verification:
+0) Re-run full 8-language conformance + Java 21 sidecar verification:
    bash scripts/verify_all.sh
 
 1) Publish to GitHub (Public MIT repository):
-   gh repo create kairos-rails-java21 --public --source=. --remote=origin --push
+   gh repo create daster79/kairos-rails-java21 --public --source=. --remote=origin --push
 
 2) Publish JavaScript ESM package `kairos-rails-r4` to npm (MIT, public):
    (cd conformance/javascript && npm publish --access public)

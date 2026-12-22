@@ -1,11 +1,12 @@
-# Kairos Rails R4 — Java 21 Economic Security Engine & 7-Language Conformance Suite
+# Kairos Rails R4 — Java 21 Economic Security Engine & 8-Language Conformance Suite
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Java 21 LTS](https://img.shields.io/badge/Java-21%20LTS%20%2B%20jlink-orange.svg)](./java21/Dockerfile.jlink)
-[![7-Language Parity](https://img.shields.io/badge/Conformance-7%2F7%20Byte--Identical-brightgreen.svg)](./scripts/verify_all.sh)
+[![8-Language Parity](https://img.shields.io/badge/Conformance-8%2F8%20Byte--Identical-brightgreen.svg)](./scripts/verify_all.sh)
+[![Linux CI](https://img.shields.io/badge/CI-ubuntu--latest%20%2B%20macOS-blue.svg)](./.github/workflows/ci.yml)
 [![Zero Dependencies](https://img.shields.io/badge/Runtime%20Dependencies-0-informational.svg)](./conformance/javascript/package.json)
 
-**Kairos Rails R4** is an open-source, zero-dependency **MIT-licensed** economic security specification, **Java 21 LTS** reference implementation, hardened **RFC 8259** bounded **NDJSON** micro-sidecar, and **7-language bit-for-bit conformance suite** (**Java 21, TypeScript, JavaScript/ESM, ISO C11, C++20, Go, and Rust**).
+**Kairos Rails R4** is an open-source, zero-dependency **MIT-licensed** economic security specification, **Java 21 LTS** reference implementation, hardened **RFC 8259** bounded **NDJSON** micro-sidecar, and **8-language bit-for-bit conformance suite** (**Java 21, TypeScript, JavaScript/ESM, ISO C11, C++20, Go, Rust, and Python 3**).
 
 > **Architecture Note:** Kairos Rails R4 builds strictly on **standard OpenJDK 21 LTS** (`javac --release 21`) and packages its sidecar using the standard JDK **`jlink`** tool (`java.base` + `jdk.crypto.ec`). It does **not** fork, patch, or modify the Java language, compiler, or JVM.
 
@@ -20,7 +21,7 @@ Decentralized compute networks, federated task schedulers, and peer-to-peer veri
 3. **Reputation Rehypothecation & Single-Tree Collusion**: Allowing an inviter to stake the same reputation across multiple invitees—or auditing only the caught leaf without elevating scrutiny on its parent, siblings, and descendants—lets colluding subtrees extract profit faster than audits catch them.
 4. **Progressive Demurrage Evasion & Protocol Differentials**: Progressive balance taxes are trivially defeated by splitting holdings across Sybil accounts or parking funds in escrow; meanwhile, permissive JSON parsers and malleable ECDSA verifiers create cross-runtime consensus splits and heap-exhaustion DoS vectors.
 
-Kairos Rails R4 replaces these vulnerable primitives with a compact, deterministic, overflow-free economic security engine and a hardened stdio IPC sidecar verified bit-for-bit across seven programming languages.
+Kairos Rails R4 replaces these vulnerable primitives with a compact, deterministic, overflow-free economic security engine and a hardened stdio IPC sidecar verified bit-for-bit across eight programming languages on macOS and Linux.
 
 ---
 
@@ -93,7 +94,7 @@ $$
 \end{cases}
 $$
 
-For default `2,500 bps`: hop 1 receives **`+1,250 bps`** (50%), hop 2 receives **`+625 bps`** (25%), hop 3 receives **`+312 bps`** (12.5%), and hop 4 receives **`0 bps`**. Guarding $h < 31$ eliminates 32-bit shift-count wraparound (`>> 32`) in JavaScript, TypeScript, Java, C11, C++20, Go, and Rust.
+For default `2,500 bps`: hop 1 receives **`+1,250 bps`** (50%), hop 2 receives **`+625 bps`** (25%), hop 3 receives **`+312 bps`** (12.5%), and hop 4 receives **`0 bps`**. Guarding $h < 31$ eliminates 32-bit shift-count wraparound (`>> 32`) across all 8 language implementations (Java 21, TypeScript, JavaScript, ISO C11, C++20, Go, Rust, and Python 3).
 
 ### 4. Deterministic SHA-256 Audit Sampling (`|` Injection Defense)
 
@@ -142,20 +143,22 @@ Splitting a `1,000,000`-cent balance (`600,000` liquid + `400,000` escrowed) acr
 
 - **Decentralized Compute & AI Inference Networks**: Deterministic spot-checking of offloaded inference, fine-tuning, or batch jobs with non-resettable worker liability and sponsor accountability.
 - **Peer-to-Peer Verification & Indexing Meshes**: Detecting coordinated Sybil subtrees via 3-hop bidirectional audit elevation without central identity authorities.
-- **Polyglot Microservice Controllers**: Running identical economic settlement rules in Java 21 backend services, TypeScript/JavaScript web gateways, Go orchestrators, Rust validators, and C11/C++20 edge workers with zero cross-language drift.
+- **Polyglot Microservice Controllers**: Running identical economic settlement rules in Java 21 backend services, TypeScript/JavaScript web gateways, Python 3 ML/agent orchestrators, Go schedulers, Rust validators, and C11/C++20 edge workers with zero cross-language drift.
 - **Resource-Constrained Containers & Sidecars**: Embedding the `28M` `jlink` NDJSON sidecar alongside any host runtime (Python, Node, Go, Rust) via stdio pipes with strict 64 KiB memory framing.
 
 ---
 
-## Quickstart Across All 7 Languages
+## Quickstart Across All 8 Languages
 
-### One-Command Full 7-Language Verification
+### One-Command Full 8-Language Verification (macOS & Linux)
 
 ```bash
 bash scripts/verify_all.sh
+# or via the root Makefile:
+make verify
 ```
 
-Runs compiler `-Werror` / `-D warnings` / ASan+UBSan / Go `-race` checks across all 7 languages, verifies a `0`-byte `diff -u` on the 938-byte canonical conformance JSON, validates `34/34` vector fields against `conformance/vectors/kairos_r4_vectors.json`, runs `npm pack --dry-run`, and builds + smoke-tests a live `jlink` (`java.base,jdk.crypto.ec`) micro-runtime.
+Runs compiler `-Werror` / `-D warnings` / ASan+UBSan / Go `-race` / Python `unittest` checks across all 8 languages, verifies a `0`-byte `diff -u` on the 938-byte canonical conformance JSON, validates `34/34` vector fields against `conformance/vectors/kairos_r4_vectors.json`, runs `npm pack --dry-run`, and builds + smoke-tests a live `jlink` (`java.base,jdk.crypto.ec`) micro-runtime. Also runs automatically on Linux (`ubuntu-latest`) via [`.github/workflows/ci.yml`](./.github/workflows/ci.yml). Additional Makefile shortcuts: `make java`, `make python`, `make test`, `make clean`.
 
 ### 1. Java 21 LTS (Reference Implementation & Hardened Sidecar)
 
@@ -232,11 +235,29 @@ rustc --test -D warnings conformance/rust/kairos_r4.rs -o /tmp/kairos_r4_rs_test
 rustc -O -D warnings conformance/rust/kairos_r4.rs -o /tmp/kairos_r4_rs && /tmp/kairos_r4_rs
 ```
 
+### 8. Python 3 (Zero External Dependencies)
+
+```bash
+python3 -m unittest discover -s conformance/python -v
+python3 conformance/python/emit_conformance.py
+# or:
+make python
+```
+
+```python
+from conformance.python.kairos_r4 import create_default_r4_audit_engine
+
+engine = create_default_r4_audit_engine()
+engine.invite_peer("peer-gamma-03", "sleeper-cell-05", 20, 15)
+res = engine.resolve_audited_job("job-cheat-1", "sleeper-cell-05", True, 420)
+# AuditResolution(verdict=AuditVerdict.WORKER_SLASHED, rep_burned=20, debt_added=100, bond_slashed=3, propagated_peers=2, new_audit_rate_bps=10000, e1_eligible_after=False)
+```
+
 ---
 
 ## Measured Verification & Benchmark Results
 
-All numbers below were measured directly on `Darwin 27.3.0 arm64` (OpenJDK `21.0.12.1`, Node `v22.23.4`, npm `10.9.9`, Apple clang `21.0.0`, Go `1.27.4`, Rust `1.98.0`):
+All numbers below were measured directly on `Darwin 27.3.0 arm64` (OpenJDK `21.0.12.1`, Node `v22.23.4`, npm `10.9.9`, Apple clang `21.0.0`, Go `1.27.4`, Rust `1.98.0`, Python `3.15.3`); Linux (`ubuntu-latest`) CI runs the identical `scripts/verify_all.sh` gate on OpenJDK 21 Temurin, Node 22, Go 1.24, Python 3.12, Rust stable, and GCC/G++:
 
 | Verification Target | Compiler / Sanitizer Flags | Result | Wall Time | Parity (`diff -u`) |
 | --- | --- | --- | ---: | --- |
@@ -248,12 +269,13 @@ All numbers below were measured directly on `Darwin 27.3.0 arm64` (OpenJDK `21.0
 | **C++20** | `-std=c++20 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` | `8/8` PASS, 0 ASan/UBSan issues | `231.3 ms` | `0 bytes` |
 | **Go** | `go vet ./...` + `go test -race -count=1 ./...` | `4/4` race-free tests + `8/8` PASS | `202.2 ms` (bin) | `0 bytes` |
 | **Rust** | `rustc --test -D warnings` + `rustc -O -D warnings` | `1/1` test + `8/8` PASS | `173.0 ms` (bin) | `0 bytes` |
+| **Python 3** | `python3 -m unittest discover` + `emit_conformance.py` | `10/10` tests + `8/8` emitter PASS | `338.0 ms` / `161.2 ms` | `0 bytes` |
 
 ### Quantitative Runtime & Economic Measurements
 
 | Metric | Measured Value |
 | --- | --- |
-| Canonical 938-byte JSON SHA-256 (all 7 languages) | `c25f4b7b7f490908019b3915543bd02e2957ae702bb03cc6ec3a0217971f3854` |
+| Canonical 938-byte JSON SHA-256 (all 8 languages) | `c25f4b7b7f490908019b3915543bd02e2957ae702bb03cc6ec3a0217971f3854` |
 | Conformance Vector Fields Verified | `34 / 34` (`conformance/vectors/kairos_r4_vectors.json`) |
 | Golden SHA-256 Buckets (`epoch-2026-block-26581` / `epoch-42` / `block-2`) | `8147` (`false`) / `9400` (`false`) / `356` (`true`) |
 | Minimal `jlink` Runtime (`java.base,jdk.crypto.ec`, `zip-9`) | **`28M`** (`28,704 KiB`) vs **`330M`** full OpenJDK 21 (**91.5% reduction**) |
@@ -268,12 +290,12 @@ All numbers below were measured directly on `Darwin 27.3.0 arm64` (OpenJDK `21.0
 ## Repository Layout & Documentation
 
 - [`WHITEPAPER.md`](./WHITEPAPER.md) — Formal threat model, mathematical proofs & invariants, ODE & discrete-event economic resistance analysis, `jlink` micro-runtime architecture, and honest limitations.
-- [`TESTS_AND_FINDINGS.md`](./TESTS_AND_FINDINGS.md) — Complete 7-language test catalog, exact measured outputs/timings/hashes, and adversarial review security findings & fixes.
+- [`TESTS_AND_FINDINGS.md`](./TESTS_AND_FINDINGS.md) — Complete 8-language test catalog, exact measured outputs/timings/hashes, and adversarial review security findings & fixes.
 - [`HUGGINGFACE_CARD.md`](./HUGGINGFACE_CARD.md) — Ready-to-upload Hugging Face dataset & benchmark card (`license: mit`).
 - [`SECURITY.md`](./SECURITY.md) — Security invariants, integration boundaries, and vulnerability reporting.
-- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution standards and 7-language parity rules.
+- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — Contribution standards and 8-language parity rules.
 - [`CITATION.cff`](./CITATION.cff) — Machine-readable citation metadata.
-- [`scripts/verify_all.sh`](./scripts/verify_all.sh) & [`scripts/publish-checklist.sh`](./scripts/publish-checklist.sh) — Verification and local dry-run release pre-flight scripts.
+- [`Makefile`](./Makefile), [`.github/workflows/ci.yml`](./.github/workflows/ci.yml), [`scripts/verify_all.sh`](./scripts/verify_all.sh) & [`scripts/publish-checklist.sh`](./scripts/publish-checklist.sh) — Cross-platform (macOS + Linux) verification, CI workflow, and local dry-run release pre-flight scripts.
 
 ---
 

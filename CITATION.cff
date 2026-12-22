@@ -1,12 +1,13 @@
 cff-version: 1.2.0
-title: "Kairos Rails R4: Economic Security Primitives, 7-Language Conformance, and Ultra-Slim Java 21 Micro-Runtime"
+title: "Kairos Rails R4: Economic Security Primitives, 8-Language Conformance, and Ultra-Slim Java 21 Micro-Runtime"
 message: "If you use Kairos Rails R4, its conformance vectors, or its formal economic security model in research or production systems, please cite this repository."
 type: software
 authors:
   - name: "Kairos Rails Contributors"
 version: "4.0.0"
-date-released: "2026-12-21"
+date-released: "2026-12-22"
 license: MIT
+repository-code: "https://github.com/daster79/kairos-rails-java21"
 keywords:
   - distributed-systems
   - economic-security
@@ -21,8 +22,8 @@ keywords:
 abstract: >-
   Kairos Rails R4 is a zero-dependency MIT-licensed open-source economic security
   specification, Java 21 reference implementation, hardened RFC 8259 bounded NDJSON
-  micro-sidecar, and 7-language bit-for-bit conformance suite (Java 21, TypeScript,
-  JavaScript/ESM, ISO C11, C++20, Go, and Rust). It eliminates sleeper-cell
+  micro-sidecar, and 8-language bit-for-bit conformance suite (Java 21, TypeScript,
+  JavaScript/ESM, ISO C11, C++20, Go, Rust, and Python 3). It eliminates sleeper-cell
   defection, zero-floor reputation resets, reputation rehypothecation, collusion
   rings, and progressive demurrage evasion while running inside an ultra-slim
   modular Java 21 jlink runtime (java.base + jdk.crypto.ec).

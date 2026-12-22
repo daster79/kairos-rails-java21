@@ -6,8 +6,8 @@ repository are licensed under the MIT License (SPDX-License-Identifier: MIT).
 See the LICENSE file in the repository root for full terms.
 
 Runtime Notes:
-- All 7 language implementations (Java 21, TypeScript, JavaScript/ESM, ISO C11,
-  C++20, Go, and Rust) have zero external runtime library dependencies.
+- All 8 language implementations (Java 21, TypeScript, JavaScript/ESM, ISO C11,
+  C++20, Go, Rust, and Python 3) have zero external runtime library dependencies.
 - When building container images with java21/Dockerfile.jlink using an
   upstream OpenJDK 21 distribution (for example Eclipse Temurin), the bundled
   modular JRE runtime (java.base + jdk.crypto.ec) is distributed under its

@@ -25,6 +25,11 @@ node_modules/
 npm-debug.log*
 .npm/
 
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
 # Temporary test outputs
 *.tmp
 *.log

@@ -1,4 +1,4 @@
-# Kairos Rails R4: Formal Economic Security Specification, 7-Language Conformance, and Modular Java 21 Micro-Runtime
+# Kairos Rails R4: Formal Economic Security Specification, 8-Language Conformance, and Modular Java 21 Micro-Runtime
 
 **Version:** `4.0.0` (`kairos-rails-r4-conformance-v1`)  
 **License:** MIT (`SPDX-License-Identifier: MIT`)  
@@ -12,7 +12,7 @@ Open distributed compute and verification networks must deter rational, adaptive
 
 This paper specifies **Kairos Rails R4**, a zero-dependency economic security engine built on **standard OpenJDK 21 LTS** (without modifying the Java language or JVM) and packaged as a minimal **`jlink`** modular runtime (`java.base` + `jdk.crypto.ec`, `28M` uncompressed locally vs `330M` for a full JDK). Kairos Rails R4 combines five deterministic economic invariants—persistent `reputationDebt`, a permanent `20%` (`2,000 bps`) residual sleeper-cell invite bond floor with anti-rehypothecation locking, 3-hop bidirectional depth-decaying collusion audit elevation (`50% / 25% / 12.5%`), delimiter-hardened deterministic SHA-256 audit sampling, and overflow-free flat Sybil-invariant demurrage over `(liquid + escrowed)`—paired with a hardened strict RFC 8259 bounded-64 KiB NDJSON IPC sidecar with canonical NIST P-256 low-S ECDSA signatures.
 
-We validate the specification through: (i) a **7-language byte-for-bit conformance suite** across Java 21, TypeScript, JavaScript (ESM), ISO C11, C++20, Go, and Rust producing an identical `938`-byte canonical JSON digest (`c25f4b7b7f490908019b3915543bd02e2957ae702bb03cc6ec3a0217971f3854`); (ii) a 60-month 30% Sybil-wave trust ODE cross-checked across RK4, adaptive Dormand-Prince RK45, and exact closed-form integration (`< 1e-6` agreement); and (iii) a discrete-event simulation of 4,500 coordinated sleeper-cell workers defecting on Day 420 directly on live `AdaptiveAuditEngine` instances, flipping attacker net expected value from **`+€3.14M`** (unprotected) to **`-€11.77M`** (`4,500 / 4,500` caught and E1-barred).
+We validate the specification through: (i) an **8-language byte-for-bit conformance suite** across Java 21, TypeScript, JavaScript (ESM), ISO C11, C++20, Go, Rust, and Python 3 (verified on macOS and Linux CI `ubuntu-latest`) producing an identical `938`-byte canonical JSON digest (`c25f4b7b7f490908019b3915543bd02e2957ae702bb03cc6ec3a0217971f3854`); (ii) a 60-month 30% Sybil-wave trust ODE cross-checked across RK4, adaptive Dormand-Prince RK45, and exact closed-form integration (`< 1e-6` agreement); and (iii) a discrete-event simulation of 4,500 coordinated sleeper-cell workers defecting on Day 420 directly on live `AdaptiveAuditEngine` instances, flipping attacker net expected value from **`+€3.14M`** (unprotected) to **`-€11.77M`** (`4,500 / 4,500` caught and E1-barred).
 
 ---
 
@@ -122,7 +122,7 @@ F & \text{if } \text{active} \land \Delta > f \land (t_{\text{end}} \le 0 \lor t
 \end{cases}
 $$
 
-*Overflow-Freedom Proof.* Since $0 \le F \le B \le 2^{63} - 1$ and $0 < t_{\text{end}} - \Delta < t_{\text{end}} - f$, the quotient $\lfloor (B - F)(t_{\text{end}} - \Delta)/(t_{\text{end}} - f) \rfloor \le B - F$, so $F + \text{quotient} \le B \le 2^{63} - 1$. Computing the intermediate product $(B - F)(t_{\text{end}} - \Delta)$ in arbitrary precision (`BigInteger` in Java/TS/JS) or exact unsigned 128-bit arithmetic (`bits.Mul64`/`Div64` in Go, `u128` in Rust, `unsigned __int128` in C++20, and a portable 64×64→128 shift-subtract divider in ISO C11) eliminates all 64-bit overflow up to `INT64_MAX = 9,223,372,036,854,775,807` (where $F = 1{,}844{,}674{,}407{,}370{,}955{,}161$).
+*Overflow-Freedom Proof.* Since $0 \le F \le B \le 2^{63} - 1$ and $0 < t_{\text{end}} - \Delta < t_{\text{end}} - f$, the quotient $\lfloor (B - F)(t_{\text{end}} - \Delta)/(t_{\text{end}} - f) \rfloor \le B - F$, so $F + \text{quotient} \le B \le 2^{63} - 1$. Computing the intermediate product $(B - F)(t_{\text{end}} - \Delta)$ in arbitrary precision (`BigInteger` in Java/TS/JS and native arbitrary-precision `int` in Python 3) or exact unsigned 128-bit arithmetic (`bits.Mul64`/`Div64` in Go, `u128` in Rust, `unsigned __int128` in C++20, and a portable 64×64→128 shift-subtract divider in ISO C11) eliminates all 64-bit overflow up to `INT64_MAX = 9,223,372,036,854,775,807` (where $F = 1{,}844{,}674{,}407{,}370{,}955{,}161$).
 
 **Invariant 6 (Single-Slash Bond Consumption & Sibling Lock Isolation).** On the first divergent fault of $w$, if its bond is unslashed:
 - Compute $B_{\text{eff}}(d)$, set $\text{slashed} = \text{true}, \text{active} = \text{false}$.
@@ -275,13 +275,14 @@ Kairos Rails R4 leverages standard Java 21 platform modularity (JPMS) rather tha
 
 ---
 
-## 6. 7-Language Bit-for-Bit Conformance
+## 6. 8-Language Bit-for-Bit Conformance
 
-Every economic invariant in Section 2 is implemented from scratch with zero external runtime dependencies in **Java 21, TypeScript, JavaScript (ESM), ISO C11, C++20, Go, and Rust**. Running `bash scripts/verify_all.sh` verifies:
+Every economic invariant in Section 2 is implemented from scratch with zero external runtime dependencies in **Java 21, TypeScript, JavaScript (ESM), ISO C11, C++20, Go, Rust, and Python 3**. Running `bash scripts/verify_all.sh` (or `make verify`, executed automatically on Linux `ubuntu-latest` in [`.github/workflows/ci.yml`](./.github/workflows/ci.yml)) verifies:
 
 - `0` compiler warnings (`-Xlint:all -Werror`, `-Wall -Wextra -Werror`, `-D warnings`, `go vet`)
 - `0` sanitizer errors (C11 & C++20 under ASan + UBSan; Go under `-race -count=1`)
-- `0`-byte `diff -u` across all 7 implementations on the `938`-byte canonical conformance JSON (`SHA-256 = c25f4b7b7f490908019b3915543bd02e2957ae702bb03cc6ec3a0217971f3854`)
+- `10 / 10` Python 3 `unittest` conformance & Round-6 regression checks (zero external packages)
+- `0`-byte `diff -u` across all 8 implementations on the `938`-byte canonical conformance JSON (`SHA-256 = c25f4b7b7f490908019b3915543bd02e2957ae702bb03cc6ec3a0217971f3854`)
 - `34 / 34` vector field matches against `conformance/vectors/kairos_r4_vectors.json`
 
 ---
@@ -303,7 +304,7 @@ See [`CITATION.cff`](./CITATION.cff) for machine-readable metadata.
 
 ```bibtex
 @software{kairos_rails_r4_2026,
-  title   = {Kairos Rails R4: Economic Security Primitives, 7-Language Conformance, and Ultra-Slim Java 21 Micro-Runtime},
+  title   = {Kairos Rails R4: Economic Security Primitives, 8-Language Conformance, and Ultra-Slim Java 21 Micro-Runtime},
   author  = {{Kairos Rails Contributors}},
   year    = {2026},
   version = {4.0.0},
