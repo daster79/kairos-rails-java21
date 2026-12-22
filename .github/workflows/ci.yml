@@ -64,5 +64,33 @@ jobs:
       - name: Run full 8-language conformance & jlink verification
         run: bash scripts/verify_all.sh
 
+      - name: Verify standalone npm tarball + TypeScript declarations (tsc --strict)
+        run: |
+          STAGE="$(mktemp -d)"
+          npm --prefix conformance/javascript pack --pack-destination "$STAGE"
+          cd "$STAGE"
+          npm init -y >/dev/null
+          npm pkg set type=module
+          npm install --no-audit --no-fund ./kairos-rails-r4-*.tgz typescript @types/node
+          cat <<'EOF' > check.ts
+          import {
+            createDefaultR4AuditEngine,
+            applyFlatSybilInvariantDemurrage,
+            computeAuditBucket,
+            type AdaptiveAuditEngine,
+            type AuditResolution,
+            type DemurrageResult,
+          } from "kairos-rails-r4";
+          const eng: AdaptiveAuditEngine = createDefaultR4AuditEngine();
+          eng.invitePeer("peer-gamma-03", "sleeper-cell-05", 20, 15);
+          const res: AuditResolution = eng.resolveAuditedJob("job-1", "sleeper-cell-05", true, 420);
+          const dem: DemurrageResult = applyFlatSybilInvariantDemurrage(600_000, 400_000, 50);
+          const bucket: number = computeAuditBucket("kairos-r4-mainnet", "kairos-genesis-2026-v1", "job-deterministic-001", "peer-alpha-01", "epoch-2026-block-26581");
+          if (res.debtAdded !== 100 || dem.burned !== 5000 || bucket !== 8147) throw new Error("mismatch");
+          EOF
+          npx tsc --strict --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext check.ts
+          node check.ts
+          rm -rf "$STAGE"
+
       - name: Run MIT license & clean-room hygiene check
         run: bash scripts/publish-checklist.sh

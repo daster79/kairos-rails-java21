@@ -35,7 +35,8 @@
   },
   "scripts": {
     "test": "node --test ./kairos-r4.test.mjs",
-    "conformance": "node ./emit_conformance.mjs"
+    "conformance": "node ./emit_conformance.mjs",
+    "prepublishOnly": "npm test"
   },
   "keywords": [
     "kairos-rails",
@@ -45,6 +46,8 @@
     "reputation-debt",
     "demurrage",
     "probation-tree",
+    "typescript",
+    "esm",
     "zero-dependencies"
   ]
 }
